@@ -5,6 +5,7 @@ import { classifyCommand, type CommandClassRule } from "../pi/classify-commands.
 import { isObject, type SourceRecord } from "../pi/read-jsonl.js";
 import { sessionIdFromFilename } from "../pi/sessions.js";
 import { encodeCallReference } from "./call-reference.js";
+import { antigravityCaptureMetadata, toolResultError } from "../sources/read-session.js";
 
 export const ROWS_SCHEMA_VERSION = 1;
 
@@ -14,6 +15,7 @@ export interface FieldSpec {
   name: string;
   type: string;
   description: string;
+  optional?: true;
 }
 
 export interface StreamSpec {
@@ -36,7 +38,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
     description: "One row per session: size, time, tokens, cost, and tool totals.",
     fields: [
       SESSION_FIELD,
-      field("source", "string", "Agent that wrote the session: pi, claude, or codex."),
+      field("source", "string", "Session source: pi, claude, codex, or antigravity."),
       field("path", "string", "Session file the row was read from."),
       field("cwd", "string|null", "Working directory recorded in the session header."),
       field("startedAt", "string|null", "Timestamp of the session header."),
@@ -44,7 +46,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       field("wallMs", "number|null", "endedAt minus startedAt. Includes time the session sat idle."),
       field("lines", "number", "Entries in the session file."),
       field("models", "string[]", "Distinct models that produced an assistant message, in first-use order."),
-      field("firstPrompt", "string", "First 200 characters of the first user message, with whitespace collapsed."),
+      field("firstPrompt", "string|null", "First 200 characters of the first user message, with whitespace collapsed. Null for Antigravity captures without an observed prompt."),
       field("userTurns", "number", "User messages."),
       field("turns", "number", "Canonical assistant messages. Codex rows represent response items, not guaranteed provider requests."),
       field("calls", "number", "Tool calls."),
@@ -57,16 +59,19 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       field("tools", "object", "Tool call count by tool name."),
       field("families", "object", "Tool call count by cross-agent family (calls.family): shell, poll, read, edit, write, search, web, other."),
       field("callsBeforeFirstMutation", "number|null", "Tool calls before the first edit, write, or apply_patch call. Bash mutations do not count. Null when no such call is recorded."),
-      field("inputTokens", "number", "Sum of uncached input tokens over all turns."),
-      field("outputTokens", "number", "Sum of output tokens over all turns."),
-      field("cacheReadTokens", "number", "Sum of cache-read tokens over all turns."),
-      field("cacheWriteTokens", "number", "Sum of cache-write tokens over all turns."),
-      field("peakContextTokens", "number", "Largest input plus cache-read plus cache-write of any one turn."),
+      field("inputTokens", "number|null", "Sum of uncached input tokens over all turns. Null for Antigravity captures."),
+      field("outputTokens", "number|null", "Sum of output tokens over all turns. Null for Antigravity captures."),
+      field("cacheReadTokens", "number|null", "Sum of cache-read tokens over all turns. Null for Antigravity captures."),
+      field("cacheWriteTokens", "number|null", "Sum of cache-write tokens over all turns. Null for Antigravity captures."),
+      field("peakContextTokens", "number|null", "Largest input plus cache-read plus cache-write of any one turn. Null for Antigravity captures."),
       field("cost", "number|null", "Recorded cost, never priced by dvdst. Pi: sum of the per-request cost Pi recorded (costBasis requests). Claude Code: the session total from its last cost-state entry, Claude Code's own USD estimate (costBasis session); older transcripts without one, or an estimate flagged with unknown-model pricing, give null. Codex records no cost: null. Null means unknown, not zero; bases differ, so compare across agents only when both are non-null and say which basis each uses."),
       field("costBasis", "string|null", "requests (summed per-request cost), session (agent-recorded session total), or null when cost is unknown."),
       field("resultBytes", "number", "Sum of tool result text bytes."),
-      field("systemPromptBytes", "number", "Bytes of the first system prompt, over all of its sections. 0 when the source does not record it, as with Claude Code."),
+      field("systemPromptBytes", "number|null", "Bytes of the first system prompt across its sections. Missing prompt data is null for Antigravity and zero for older adapters."),
       field("compactions", "number", "Compaction entries."),
+      { name: "capture", type: "any", description: "Producer metadata from an Antigravity capture header, when supplied.", optional: true },
+      { name: "coverage", type: "any", description: "Evidence coverage and caveats reported by an Antigravity capture producer, when supplied.", optional: true },
+      { name: "nativeSource", type: "any", description: "Native input location reported by an Antigravity capture producer, when supplied.", optional: true },
     ],
   },
   turns: {
@@ -83,12 +88,12 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       field("provider", "string|null", "Provider id."),
       field("stopReason", "string|null", "Why the model stopped, for example toolUse or stop."),
       field("thinkingLevel", "string|null", "Thinking level of the request."),
-      field("inputTokens", "number", "Uncached input tokens."),
-      field("outputTokens", "number", "Output tokens."),
-      field("cacheReadTokens", "number", "Input tokens read from cache."),
-      field("cacheWriteTokens", "number", "Input tokens written to cache."),
-      field("reasoningTokens", "number", "Reasoning tokens, where the provider reports them."),
-      field("contextTokens", "number", "inputTokens plus cacheReadTokens plus cacheWriteTokens: the context this request carried."),
+      field("inputTokens", "number|null", "Uncached input tokens. Missing Antigravity usage is null."),
+      field("outputTokens", "number|null", "Output tokens. Missing Antigravity usage is null."),
+      field("cacheReadTokens", "number|null", "Input tokens read from cache. Missing Antigravity usage is null."),
+      field("cacheWriteTokens", "number|null", "Input tokens written to cache. Missing Antigravity usage is null."),
+      field("reasoningTokens", "number|null", "Reported reasoning tokens. Missing Antigravity usage is null."),
+      field("contextTokens", "number|null", "Input plus cache-read plus cache-write tokens. Antigravity reports this field only when explicitly captured."),
       field("cost", "number|null", "Cost recorded for the request. Null when the source records none: Claude Code and Codex never record per-request cost (see overview.cost for Claude Code's session total)."),
       field("textBytes", "number", "Bytes of visible text in the message."),
       field("thinkingBytes", "number", "Bytes of thinking text in the message."),
@@ -124,7 +129,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       field("startedAt", "string|null", "When the call was recorded: for Pi, when the assistant message was appended; for Claude Code, when the call's own block arrived."),
       field("endedAt", "string|null", "Timestamp of the tool result."),
       field("durationMs", "number|null", "endedAt minus startedAt. For Pi calls made in one message it is an upper bound, because they share startedAt."),
-      field("isError", "boolean|null", "Whether the result reported an error. Null without a result."),
+      field("isError", "boolean|null", "Whether the result reported an error. Null without a result or a known outcome."),
       field("exitCode", "number|null", "Exit code a failed bash result names. Null when the result names none."),
       field("resultBytes", "number|null", "Bytes of result text."),
       field("resultLines", "number|null", "Lines of result text."),
@@ -170,13 +175,17 @@ function stringOrNull(value: unknown): string | null {
 }
 
 function numberOrZero(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  return numberOrNull(value) ?? 0;
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /** Pi writes entry timestamps as ISO strings and message timestamps as epoch milliseconds. */
 function isoTimestamp(value: unknown): string | null {
   if (typeof value === "string") return Number.isNaN(Date.parse(value)) ? null : value;
-  if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
+    if (typeof value === "number" && Math.abs(value) <= 8.64e15) return new Date(value).toISOString();
   return null;
 }
 
@@ -224,6 +233,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
   let userTurn = 0;
   let compactions = 0;
   let systemPromptBytes: number | undefined;
+  let captureMetadata: Record<string, unknown> | undefined;
 
   const turns: Row[] = [];
   const calls: Row[] = [];
@@ -238,16 +248,18 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
     if (!isObject(entry)) continue;
     const line = record.source.line;
     const entryTime = isoTimestamp(entry.timestamp);
-    if (entryTime !== null) endedAt = entryTime;
-
     if (entry.type === "session") {
       if (typeof entry.id === "string") session = entry.id;
       cwd = stringOrNull(entry.cwd);
       if (typeof entry.source === "string") source = entry.source;
+      if (source === "antigravity") captureMetadata = antigravityCaptureMetadata(entry);
       if (typeof entry.sessionCost === "number" || entry.sessionCost === null) sessionCost = entry.sessionCost;
       startedAt = entryTime;
+      if (source !== "antigravity" && entryTime !== null) endedAt = entryTime;
       continue;
     }
+    if (entryTime !== null) endedAt = entryTime;
+    if (source === "antigravity" && entry.type !== "message") continue;
     if (entry.type === "compaction") compactions += 1;
     const message = entry.message;
     if (!isObject(message)) continue;
@@ -278,9 +290,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
       if (model !== null && !models.includes(model)) models.push(model);
       const toolCalls = content.filter((block) => block.type === "toolCall" && typeof block.id === "string" && typeof block.name === "string");
       const requestedAt = isoTimestamp(message.timestamp);
-      const inputTokens = numberOrZero(usage.input);
-      const cacheReadTokens = numberOrZero(usage.cacheRead);
-      const cacheWriteTokens = numberOrZero(usage.cacheWrite);
+      const tokenCount = source === "antigravity" ? numberOrNull : numberOrZero;
       turns.push({
         session,
         turn,
@@ -293,12 +303,12 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
         provider: stringOrNull(message.provider),
         stopReason: stringOrNull(message.stopReason),
         thinkingLevel: stringOrNull(message.thinkingLevel),
-        inputTokens,
-        outputTokens: numberOrZero(usage.output),
-        cacheReadTokens,
-        cacheWriteTokens,
-        reasoningTokens: numberOrZero(usage.reasoning),
-        contextTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+        inputTokens: tokenCount(usage.input),
+        outputTokens: tokenCount(usage.output),
+        cacheReadTokens: tokenCount(usage.cacheRead),
+        cacheWriteTokens: tokenCount(usage.cacheWrite),
+        reasoningTokens: tokenCount(usage.reasoning),
+        contextTokens: source === "antigravity" ? numberOrNull(usage.contextTokens) : numberOrZero(usage.input) + numberOrZero(usage.cacheRead) + numberOrZero(usage.cacheWrite),
         cost: typeof cost.total === "number" ? cost.total : null,
         textBytes: bytes(textOf(content)),
         thinkingBytes: content.reduce((sum, block) => sum + (block.type === "thinking" && typeof block.thinking === "string" ? bytes(block.thinking) : 0), 0),
@@ -358,23 +368,28 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
       continue;
     }
 
-    if (typeof message.toolCallId === "string") {
+    if (typeof message.toolCallId === "string" && (source !== "antigravity" || message.role === "toolResult")) {
       const call = pending.get(message.toolCallId);
       if (call === undefined) continue;
       pending.delete(message.toolCallId);
       const text = textOf(message.content);
+      const hasText = source !== "antigravity" || typeof message.content === "string"
+        || blocks(message.content).some(block => block.type === "text" && typeof block.text === "string");
       const finishedAt = isoTimestamp(message.timestamp) ?? entryTime;
-      const exit = EXIT_CODE.exec(text);
+      const exit = source === "antigravity" ? null : EXIT_CODE.exec(text);
+      const details = isObject(message.details) ? message.details : {};
+      const recordedDurationMs = source === "antigravity" && typeof details.durationSeconds === "number"
+        ? numberOrNull(details.durationSeconds * 1000) : null;
       call.resultLine = line;
       call.endedAt = finishedAt;
-      call.durationMs = elapsed(call.startedAt as string | null, finishedAt);
-      call.isError = message.isError === true;
-      const details = isObject(message.details) ? message.details : {};
-      call.exitCode = typeof details.exitCode === "number" ? details.exitCode : exit === null ? null : Number(exit[1] ?? exit[2]);
-      call.resultBytes = bytes(text);
-      call.resultLines = text.length === 0 ? 0 : text.split("\n").length;
-      call.truncated = TRUNCATION_MARKER.test(text);
-      if (full) call.resultText = text;
+      call.durationMs = elapsed(call.startedAt as string | null, finishedAt)
+        ?? (recordedDurationMs !== null && recordedDurationMs >= 0 ? recordedDurationMs : null);
+      call.isError = toolResultError(message, source);
+      call.exitCode = numberOrNull(details.exitCode) ?? (exit === null ? null : Number(exit[1] ?? exit[2]));
+      call.resultBytes = hasText ? bytes(text) : null;
+      call.resultLines = hasText ? text.length === 0 ? 0 : text.split("\n").length : null;
+      call.truncated = source === "antigravity" ? typeof details.truncated === "boolean" ? details.truncated : null : TRUNCATION_MARKER.test(text);
+      if (full && hasText) call.resultText = text;
     }
   }
 
@@ -385,6 +400,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
   for (const [index, call] of calls.entries()) {
     const rereads: string[] = [];
     for (const { path: readPath, key } of readKeys[index] ?? []) {
+      if (source === "antigravity" && call.isError !== false) continue;
       const seen = seenReads.get(readPath) ?? new Set<string>();
       if (seen.has(key)) rereads.push(readPath);
       // A failed read showed nothing, so a later read of the file is not a repeat.
@@ -423,7 +439,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
     wallMs: elapsed(startedAt, endedAt),
     lines: records.length,
     models,
-    firstPrompt: firstPrompt ?? "",
+    firstPrompt: firstPrompt ?? (source === "antigravity" ? null : ""),
     userTurns: userTurn,
     turns: turns.length,
     calls: calls.length,
@@ -436,16 +452,17 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
     tools: Object.fromEntries(Object.entries(tools).sort(([left], [right]) => left.localeCompare(right))),
     families: Object.fromEntries(Object.entries(families).sort(([left], [right]) => left.localeCompare(right))),
     callsBeforeFirstMutation: firstMutation < 0 ? null : firstMutation,
-    inputTokens: sum(turns, "inputTokens"),
-    outputTokens: sum(turns, "outputTokens"),
-    cacheReadTokens: sum(turns, "cacheReadTokens"),
-    cacheWriteTokens: sum(turns, "cacheWriteTokens"),
-    peakContextTokens: turns.reduce((peak, row) => Math.max(peak, numberOrZero(row.contextTokens)), 0),
-    cost: requestCost ? sum(turns, "cost") : sessionCost ?? null,
-    costBasis: requestCost ? "requests" : typeof sessionCost === "number" ? "session" : null,
+    inputTokens: source === "antigravity" ? null : sum(turns, "inputTokens"),
+    outputTokens: source === "antigravity" ? null : sum(turns, "outputTokens"),
+    cacheReadTokens: source === "antigravity" ? null : sum(turns, "cacheReadTokens"),
+    cacheWriteTokens: source === "antigravity" ? null : sum(turns, "cacheWriteTokens"),
+    peakContextTokens: source === "antigravity" ? null : turns.reduce((peak, row) => Math.max(peak, numberOrZero(row.contextTokens)), 0),
+    cost: source !== "antigravity" && requestCost ? sum(turns, "cost") : sessionCost ?? null,
+    costBasis: source !== "antigravity" && requestCost ? "requests" : typeof sessionCost === "number" ? "session" : null,
     resultBytes: sum(calls, "resultBytes"),
-    systemPromptBytes: systemPromptBytes ?? 0,
+    systemPromptBytes: systemPromptBytes ?? (source === "antigravity" ? null : 0),
     compactions,
+    ...captureMetadata,
   };
 
   // Rows created before the header was read would carry the filename id.

@@ -33,7 +33,7 @@ const selection = {
   project: s("Constrain discovery to a project directory name/suffix."),
   last: s("Keep the newest N sessions, not N output rows.", { valueType: "integer", minimum: 1 }),
   since: s("Keep sessions started at/after a YYYY-MM-DD date or timestamp."),
-  source: s("Source for discovery; exact transcript contents identify their source.", { choices: ["pi", "claude", "codex", "all"], defaultDescription: "DVDST_SOURCE, then pi. Exact files are autodetected." }),
+  source: s("Source for discovery; exact transcript contents identify their source.", { choices: ["pi", "claude", "codex", "antigravity", "all"], defaultDescription: "DVDST_SOURCE, then pi. Exact files are autodetected." }),
 };
 const rows = {
   fields: s("Comma-separated output field names; consult the output schema."),

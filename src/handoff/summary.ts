@@ -30,6 +30,7 @@ interface DevlogComparison {
 function classifyOutcome(validation: ProbeBundle["validation"], matchedCommits: number, expectedCommits: number): HandoffSummary["outcome"] {
   if (validation.unfinishedCalls > 0) return "unfinished";
   if (validation.unresolvedFailures.length > 0) return "unresolved-failure";
+  if (validation.unknownOutcomes?.length) return "unknown";
   if (validation.attempted === 0 && expectedCommits === 0) return "no-validation";
   if (validation.passed === 0) return "no-test-evidence";
   if (expectedCommits > 0 && matchedCommits === 0) return "no-test-evidence";
@@ -51,7 +52,7 @@ function classifyStatus(devlog: { status: string | null } | undefined): HandoffS
 }
 
 export function buildHandoffSummary(bundle: ProbeBundle): HandoffSummary {
-  const commands = bundle.commands as Array<{ classes: string[]; result?: { isError: boolean } }>;
+  const commands = bundle.commands as Array<{ classes: string[]; result?: { isError: boolean | null } }>;
   const commandClasses = new Map<string, number>();
   let failedCommands = 0;
   let testCommands = 0;

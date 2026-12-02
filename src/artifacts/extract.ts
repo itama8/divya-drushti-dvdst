@@ -49,7 +49,7 @@ interface ToolResultRecord {
   schemaVersion: number;
   toolCallId: string;
   toolName: string;
-  isError: boolean;
+  isError: boolean | null;
   text: string;
   blobBlocks: Array<{ blob: string; bytes: number }>;
   entryId: string;
@@ -186,6 +186,7 @@ export async function extractArtifacts(options: {
   for (const invocation of invocations) {
     const toolCallId = invocation.toolCallId;
     const result = resultByCallId.get(toolCallId);
+    const succeeded = result?.isError == null ? null : !result.isError;
     if (result === undefined) missingResults += 1;
     const args = isObject(invocation.arguments) ? invocation.arguments : {};
     const path = stringField(args, "path");
@@ -196,7 +197,7 @@ export async function extractArtifacts(options: {
         for (const path of Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string") : []) {
           fileMutations.push({ schemaVersion: 1, kind: "file-mutation", path, operation: "apply_patch", toolCallId,
             patch: { observed: true, exact: false, reason: "recorded patch paths; no repository before-and-after verification" },
-            succeeded: result === undefined ? null : !result.isError, source: invocation.source,
+            succeeded, source: invocation.source,
             ...(result === undefined ? {} : { resultSource: result.source }) });
         }
         break;
@@ -220,7 +221,7 @@ export async function extractArtifacts(options: {
           },
           returnedBytes: payload.outputBytes,
           blobs: payload.blobs,
-          succeeded: result === undefined ? null : !result.isError,
+          succeeded,
           source: invocation.source,
           ...(result === undefined ? {} : { resultSource: result.source }),
         });
@@ -262,7 +263,7 @@ export async function extractArtifacts(options: {
                 ? "edit arguments contain before and after text"
                 : "edit arguments lack before or after text for some pairs",
           },
-          succeeded: result === undefined ? null : !result.isError,
+          succeeded,
           source: invocation.source,
           ...(result === undefined ? {} : { resultSource: result.source }),
         });
@@ -302,7 +303,7 @@ export async function extractArtifacts(options: {
             exact: false,
             reason: "write supplies the new body but not the prior file state; exact diff unknown without repository state",
           },
-          succeeded: result === undefined ? null : !result.isError,
+          succeeded,
           source: invocation.source,
           ...(result === undefined ? {} : { resultSource: result.source }),
         });
@@ -352,7 +353,7 @@ export async function extractArtifacts(options: {
             // Relative paths start at the session cwd, where Pi runs bash.
             ...(isAbsolute(effect.path) ? { resolvedPath: effect.path } : sessionCwd === undefined ? {} : { resolvedPath: join(sessionCwd, effect.path) }),
             toolCallId,
-            succeeded: result === undefined ? null : !result.isError,
+            succeeded,
             parser: { name: "bash-effects", version: BASH_EFFECTS_VERSION },
             source: invocation.source,
           });
@@ -377,7 +378,7 @@ export async function extractArtifacts(options: {
           toolName: invocation.name,
           query: stringField(args, "query") ?? null,
           toolCallId,
-          succeeded: result === undefined ? null : !result.isError,
+          succeeded,
           source: invocation.source,
           ...(result === undefined ? {} : { resultSource: result.source }),
         });

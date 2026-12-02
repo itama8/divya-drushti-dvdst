@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { LiveDecomposer, LiveEventError, parseLiveEvent, type LiveEvent } from "../live/decompose.js";
 import type { SourceRecord } from "../pi/read-jsonl.js";
 import { claudeToCanonical } from "../sources/claude.js";
-import { detectSource } from "../sources/read-session.js";
+import { detectSource, isAntigravityHeader } from "../sources/read-session.js";
 import { collectCodexStage } from "./codex.js";
 
 const LIMIT = "Exact successful mutations from Pi, Claude Code, or Codex are replayed from HEAD. Writes are allowed only for paths absent from HEAD. Unrelated staged changes, ambiguous anchors, and conflicts block the entire operation. Bash warnings are heuristic, not attribution. After committing, use a verified --after cursor, a fresh HEAD-pinned manifest, or a new session. No persistent receipt exists.";
@@ -324,6 +324,7 @@ export function collectStageFromSession(text: string): CollectedStage {
     if (!isObject(entry)) throw new Error(`invalid session record at line ${line + 1}`);
     records.push({ value: entry, source: { line: line + 1, byteStart: 0, byteEnd: 0 } });
   }
+  if (records.some(({ value }) => isAntigravityHeader(value))) throw new Error("Antigravity captures are unsupported for session staging");
   if (records.some(({ value }) => isObject(value) && value.type === "session_meta")) return collectCodexStage(records);
   // The same source detection and Claude Code adapter the analysis commands use.
   const claude = detectSource(records) === "claude";

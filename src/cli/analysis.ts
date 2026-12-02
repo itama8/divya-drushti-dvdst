@@ -19,7 +19,7 @@ const STREAM_NAMES = Object.keys(STREAMS) as StreamName[];
 const FULL_ONLY = ["args", "resultText", "text"];
 
 function usage(status = 2): never {
-  console.error("Usage: dvdst <overview|turns|calls|context> [session...] [--last <n>] [--since <date>] [--root <dir>] [--project <name>] [--source pi|claude|codex|all]");
+  console.error("Usage: dvdst <overview|turns|calls|context> [session...] [--last <n>] [--since <date>] [--root <dir>] [--project <name>] [--source pi|claude|codex|antigravity|all]");
   console.error("                                                  [--tool <name>] [--family <family>] [--errors] [--full] [--config <file>] [--no-cache] [--format jsonl|json|tsv]");
   console.error("       calls also accepts --id <callId>, --seq <n>, --class <name>.");
   console.error("       Built-in streams accept --fields <comma-separated names>, --limit <rows>, --offset <rows> (after filtering, across sessions).");
@@ -32,7 +32,7 @@ function usage(status = 2): never {
   console.error('A session is a file, a directory, a session id or id prefix, a filename timestamp prefix, or "latest".');
   console.error("With no session, --last and --since select from the Pi session directory of the working directory,");
   console.error("and PI_SESSION_FILE names the current session. Rows go to stdout as JSONL; diagnostics go to stderr.");
-  console.error("Pi, Claude Code, and Codex sessions are read. latest, --last, and --since select Pi sessions unless --source says otherwise.");
+  console.error("Pi, Claude Code, Codex, and Antigravity captures are read. latest, --last, and --since select Pi sessions unless --source says otherwise.");
   console.error("");
   console.error("An extractor is a file in .dvdst/extractors/ that default-exports { derive(session) }.");
   console.error("`dvdst <name>` runs it. See docs/extractors.md.");
@@ -165,7 +165,7 @@ async function main(): Promise<void> {
   // Built-in rows stream out per session. Extractor rows are held to the end,
   // because a summarize step and undeclared TSV columns need all of them.
   const streaming = extractor === undefined && format !== "json";
-  const builtInColumns = fields ?? (builtIn === undefined ? [] : STREAMS[builtIn].fields.map((field) => field.name).filter((name) => !FULL_ONLY.includes(name)));
+  const builtInColumns = fields ?? (builtIn === undefined ? [] : STREAMS[builtIn].fields.filter(field => !field.optional && !FULL_ONLY.includes(field.name)).map(field => field.name));
   const collected: Row[] = [];
   let failed = 0;
   if (streaming && format === "tsv") process.stdout.write(`${builtInColumns.join("\t")}\n`);

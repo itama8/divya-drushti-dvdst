@@ -1,7 +1,7 @@
 import type { FieldSpec, StreamSpec } from "./rows.js";
 
 const field = (name: string, type: string, description: string): FieldSpec => ({ name, type, description });
-const identity = [field("session", "string", "Recorded session ID; multiple segment files may share it."), field("source", "string", "pi, claude, or codex."), field("path", "string", "Absolute segment path.")];
+const identity = [field("session", "string", "Recorded session ID; multiple segment files may share it."), field("source", "string", "pi, claude, codex, or antigravity."), field("path", "string", "Absolute segment path.")];
 const KIND = "human, injected, skill-expansion, notification, agent, tool, or unknown. User role: structure first (Pi message entries, surviving Claude Code prompts, Codex inputs with a submitted echo; Codex user items without one are injected), anchored text markers refine or decide when structure is silent. human means entered through the prompt path without a harness marker, not verified authorship; unknown is never guessed as human. assistant is agent, toolResult is tool, system/developer are injected.";
 const text = "TextSlice: {text, offset, totalChars, nextOffset, truncated}. Unicode code-point offsets; source conversion joins visible text blocks with newlines.";
 

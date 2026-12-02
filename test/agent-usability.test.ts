@@ -100,7 +100,7 @@ describe("discovery fallback notice", () => {
       const options = { home, env: {}, onNotice: (message: string) => notices.push(message) };
       assert.equal((await resolveSessions({ ...options, cwd: "/work/empty", specs: [], source: "all", last: 1 })).length, 1);
       assert.equal(notices.length, 1);
-      assert.match(notices[0]!, /no pi, claude, or codex sessions recorded for the working directory \/work\/empty; selecting from every project/);
+      assert.match(notices[0]!, /no pi, claude, codex, or antigravity sessions recorded for the working directory \/work\/empty; selecting from every project/);
       await resolveSessions({ ...options, cwd: "/work/empty", specs: ["latest"] });
       assert.match(notices[1]!, /no pi sessions recorded/);
       await resolveSessions({ ...options, cwd: "/work/other", specs: [], last: 1 });
@@ -112,7 +112,7 @@ describe("discovery fallback notice", () => {
         const run = cli(["overview", "--source", "all", "--last", "1", "--fields", "session"], { cwd: empty, env: { HOME: home, CODEX_HOME: join(home, ".codex") } });
         assert.equal(run.status, 0, run.stderr);
         assert.deepEqual(JSON.parse(run.stdout), { session: "usability-pi" });
-        assert.match(run.stderr, /^dvdst: no pi, claude, or codex sessions recorded for the working directory .*selecting from every project instead/m);
+        assert.match(run.stderr, /^dvdst: no pi, claude, codex, or antigravity sessions recorded for the working directory .*selecting from every project instead/m);
       } finally { await rm(empty, { recursive: true, force: true }); }
     } finally { await rm(home, { recursive: true, force: true }); }
   });

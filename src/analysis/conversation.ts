@@ -85,7 +85,7 @@ export function conversationFromSession(session: SessionData): Conversation {
   let userTurn = 0;
   for (const record of session.records) {
     const entry = record.value;
-    if (!isObject(entry) || !isObject(entry.message) || typeof entry.message.role !== "string") continue;
+    if (!isObject(entry) || (session.source === "antigravity" && entry.type !== "message") || !isObject(entry.message) || typeof entry.message.role !== "string") continue;
     const message = entry.message;
     const role = message.role as string;
     if (role === "user") userTurn += 1;

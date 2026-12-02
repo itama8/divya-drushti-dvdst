@@ -44,7 +44,7 @@ interface CommandArtifact {
   commandPreview: string;
   commandBytes: number;
   commandHash: string;
-  result: { isError: boolean; outputBytes: number } | null;
+  result: { isError: boolean | null; outputBytes: number } | null;
   classifications: Array<{ name: string; reason: string; version: number }>;
   source: SourceReference;
 }
@@ -180,9 +180,9 @@ export async function extractEvents(options: {
 
   for (const commandArtifact of commands) {
     const result = commandArtifact.result;
-    if (result === null) {
+    if (result?.isError == null) {
       commandsWithoutOutcome += 1;
-      diagnostics.push({ line: commandArtifact.source.line, message: `command ${commandArtifact.toolCallId} has no observed result; no success or failure event emitted` });
+      diagnostics.push({ line: commandArtifact.source.line, message: `command ${commandArtifact.toolCallId} has no observed outcome; no success or failure event emitted` });
       continue;
     }
     const classificationNames = commandArtifact.classifications.map((classification) => classification.name);
@@ -346,7 +346,7 @@ export async function extractEvents(options: {
   // prevents claiming that a modified command retried the failure.
   const successByCommand = new Map<string, CommandArtifact[]>();
   for (const command of commands) {
-    if (command.result === null || command.result.isError) continue;
+    if (command.result?.isError !== false) continue;
     const key = command.command.trim();
     const bucket = successByCommand.get(key) ?? [];
     bucket.push(command);
@@ -354,7 +354,7 @@ export async function extractEvents(options: {
   }
   const failuresByCommand = new Map<string, CommandArtifact[]>();
   for (const command of commands) {
-    if (command.result === null || !command.result.isError) continue;
+    if (command.result?.isError !== true) continue;
     const key = command.command.trim();
     const bucket = failuresByCommand.get(key) ?? [];
     bucket.push(command);

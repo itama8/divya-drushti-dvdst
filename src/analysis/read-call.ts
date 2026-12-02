@@ -7,7 +7,7 @@ export const CALL_SCHEMA: StreamSpec = {
   description: "One exact tool call with independently bounded command, serialized arguments, and result text.",
   fields: [
     { name: "schemaVersion", type: "number", description: "1." },
-    { name: "source", type: "string", description: "pi, claude, or codex." },
+    { name: "source", type: "string", description: "pi, claude, codex, or antigravity." },
     { name: "path", type: "string", description: "Exact segment file." },
     { name: "fingerprint", type: "string", description: "SHA-256 of the raw file bytes read." },
     { name: "call", type: "object", description: "calls row metadata, including ref; excludes command, args and resultText." },

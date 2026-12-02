@@ -13,7 +13,7 @@ guardStdout();
 function help() {
   console.error("Usage: dvdst messages [session...] [--role user,assistant|all] [--kind kinds] [--nonempty] [--limit rows] [--offset rows] [--text-limit chars | --full]");
   console.error("       dvdst search [session...] --query <literal> [--in messages|commands|results|all] [--ignore-case] [--role roles] [--kind kinds]");
-  console.error("       Both accept --source pi|claude|codex|all, --project <name>, --root <dir>, --last <n>, --since <date>,");
+  console.error("       Both accept --source pi|claude|codex|antigravity|all, --project <name>, --root <dir>, --last <n>, --since <date>,");
   console.error("                   --fields <names>, --limit <rows>, --offset <rows>, --text-limit <chars>, --full, --format jsonl|json|tsv, --page.");
   console.error("       Output: jsonl (default) is one row per line; --format json is a bare JSON array of rows; --page is one JSON envelope");
   console.error("       object {schemaVersion, rows, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources}.");

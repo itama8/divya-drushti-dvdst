@@ -90,11 +90,11 @@ async function commandsFromStore(store: string, sessionId: string, snapshot: str
       commandBytes: command.commandBytes,
       commandHash: command.commandHash,
       classes: (command.classifications as Array<{ name: string }> | undefined)?.map((classification) => classification.name) ?? [],
-      result: command.result as { isError: boolean; outputBytes: number } | null,
+      result: command.result as { isError: boolean | null; outputBytes: number } | null,
     }))
     .filter((command) => classFilter === undefined || command.classes.includes(classFilter));
   if (format === "json") process.stdout.write(`${JSON.stringify(commands, null, 2)}\n`);
-  else emitTsv(["toolCallId", "class", "succeeded", "commandBytes", "resultBytes", "command"], commands.map((command) => [command.toolCallId, command.classes.join("|"), command.result ? (command.result.isError ? "no" : "yes") : "?", command.commandBytes, command.result?.outputBytes ?? 0, command.commandPreview]));
+  else emitTsv(["toolCallId", "class", "succeeded", "commandBytes", "resultBytes", "command"], commands.map((command) => [command.toolCallId, command.classes.join("|"), command.result?.isError == null ? "?" : command.result.isError ? "no" : "yes", command.commandBytes, command.result?.outputBytes ?? 0, command.commandPreview]));
 }
 
 async function skillsFromStore(store: string, sessionId: string, snapshot: string | undefined, view: string, format: "json" | "tsv"): Promise<void> {
@@ -216,10 +216,10 @@ async function main(): Promise<void> {
 
   if (subcommand === "commands") {
     const classFilter = typeof values.class === "string" ? values.class : undefined;
-    const commands = (bundle.commands as Array<{ toolCallId: string; commandPreview: string; commandBytes: number; classes: string[]; result?: { isError: boolean; textBytes: number } }>)
+    const commands = (bundle.commands as Array<{ toolCallId: string; commandPreview: string; commandBytes: number; classes: string[]; result?: { isError: boolean | null; textBytes: number } }>)
       .filter((command) => classFilter === undefined || command.classes.includes(classFilter));
     if (format === "json") process.stdout.write(`${JSON.stringify(commands, null, 2)}\n`);
-    else emitTsv(["toolCallId", "class", "succeeded", "commandBytes", "resultBytes", "command"], commands.map((command) => [command.toolCallId, command.classes.join("|"), command.result ? (command.result.isError ? "no" : "yes") : "?", command.commandBytes, command.result?.textBytes ?? 0, command.commandPreview]));
+    else emitTsv(["toolCallId", "class", "succeeded", "commandBytes", "resultBytes", "command"], commands.map((command) => [command.toolCallId, command.classes.join("|"), command.result?.isError == null ? "?" : command.result.isError ? "no" : "yes", command.commandBytes, command.result?.textBytes ?? 0, command.commandPreview]));
     return;
   }
 

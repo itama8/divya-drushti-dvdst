@@ -150,8 +150,8 @@ describe("analysis rows", () => {
         }
       }
     }
-    const declaredOverview = STREAMS.overview.fields.map((field) => field.name);
-    assert.deepEqual(Object.keys(full.overview), declaredOverview, "every overview field is always present, in schema order");
+    const requiredOverview = STREAMS.overview.fields.filter(field => !field.optional).map(field => field.name);
+    assert.deepEqual(Object.keys(full.overview), requiredOverview, "legacy overview has the required fields in schema order");
   });
 });
 

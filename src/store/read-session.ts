@@ -1,6 +1,7 @@
 import { readFile, access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isObject } from "../pi/read-jsonl.js";
+import { SESSION_SOURCES } from "../sources/read-session.js";
 import { sourceSegment } from "./fs-util.js";
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
@@ -21,7 +22,7 @@ export async function readSessionSnapshot(options: {
 }): Promise<SessionSnapshot> {
   const store = resolve(options.store);
   if (options.sourceHash !== undefined && !SHA256_RE.test(options.sourceHash)) throw new Error("sourceHash must be a SHA-256 hex digest");
-  const directories = ["pi", "claude", "codex"].map(agent => join(store, "sessions", agent, sourceSegment(options.sessionId)));
+  const directories = SESSION_SOURCES.map(agent => join(store, "sessions", agent, sourceSegment(options.sessionId)));
   const matches: string[] = [];
   for (const directory of directories) {
     const target = options.sourceHash === undefined ? join(directory, "latest.json") : join(directory, "snapshots", options.sourceHash, "manifest.json");

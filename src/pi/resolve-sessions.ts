@@ -3,9 +3,15 @@ import { createInterface } from "node:readline";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { isObject } from "./read-jsonl.js";
+import { isAntigravityHeader, SESSION_SOURCES, type SessionSource } from "../sources/read-session.js";
 import { sessionIdFromFilename } from "./sessions.js";
 
-export type SourceSelection = "pi" | "claude" | "codex" | "all";
+export type SourceSelection = SessionSource | "all";
+
+export function antigravityCaptureRoot(home = homedir()): string {
+  return join(home, ".gemini", "antigravity-cli", "dvdst");
+}
 
 export interface ResolveSessionsOptions {
   /** Session specs: a file, a directory, a session id, an id or timestamp prefix, or `latest`. */
@@ -41,10 +47,12 @@ export class SessionResolveError extends Error {
 interface Candidate {
   path: string;
   filename: string;
-  /** Session id, when the filename carries one. */
+  /** Session id, from a capture header or encoded in the filename. */
   id: string | undefined;
   /** ISO start time, used to order sessions from every source on one clock. */
-  startedAt: string;
+  startedAt: string | null;
+  antigravity?: true;
+  cwd?: string;
 }
 
 interface SourceLayout {
@@ -105,18 +113,22 @@ async function startTime(path: string, filename: string): Promise<string> {
   return new Date(info?.mtimeMs ?? 0).toISOString();
 }
 
-async function codexHeader(path: string): Promise<Record<string, unknown> | undefined> {
+async function firstEntry(path: string): Promise<unknown> {
   const stream = createReadStream(path);
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const line of lines) {
       if (!line.trim()) continue;
-      const value = JSON.parse(line);
-      return value !== null && typeof value === "object" && value.type === "session_meta" && value.payload !== null && typeof value.payload === "object" ? value.payload : undefined;
+      return JSON.parse(line) as unknown;
     }
-  } catch { /* Not a readable rollout. */ }
+  } catch { /* Not a readable JSONL header. */ }
   finally { lines.close(); stream.destroy(); }
   return undefined;
+}
+
+async function codexHeader(path: string): Promise<Record<string, unknown> | undefined> {
+  const entry = await firstEntry(path);
+  return isObject(entry) && entry.type === "session_meta" && isObject(entry.payload) ? entry.payload : undefined;
 }
 
 async function codexFiles(home: string, options: ResolveSessionsOptions, localOnly = false): Promise<string[]> {
@@ -142,28 +154,62 @@ async function codexFiles(home: string, options: ResolveSessionsOptions, localOn
   return local;
 }
 
-async function candidate(path: string): Promise<Candidate> {
+async function legacyCandidate(path: string): Promise<Candidate> {
   const filename = basename(path);
   return { path, filename, id: sessionIdFromFilename(filename) ?? /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/.exec(filename)?.[1] ?? filename.replace(/\.jsonl$/, ""), startedAt: await startTime(path, filename) };
 }
 
-async function candidatesIn(directories: string[]): Promise<Candidate[]> {
+async function antigravityCandidate(path: string): Promise<Candidate | undefined> {
+  const first = await firstEntry(path);
+  if (!isAntigravityHeader(first)) return undefined;
+  // Recognized captures reach analysis even when validation will fail there.
+  const timestamp = typeof first.timestamp === "string" ? Date.parse(first.timestamp) : NaN;
+  return {
+    path, filename: basename(path), antigravity: true, id: typeof first.id === "string" ? first.id : undefined,
+    startedAt: Number.isNaN(timestamp) ? null : new Date(timestamp).toISOString(),
+    ...(typeof first.cwd === "string" ? { cwd: first.cwd } : {}),
+  };
+}
+
+type CandidateReader = (path: string) => Promise<Candidate | undefined>;
+
+async function candidatesIn(directories: string[], read: CandidateReader = legacyCandidate): Promise<Candidate[]> {
   const found: Candidate[] = [];
+  const add = async (path: string) => {
+    const entry = await read(path);
+    if (entry !== undefined) found.push(entry);
+  };
   for (const directory of directories) {
-    if (await isFile(directory)) { found.push(await candidate(directory)); continue; }
+    if (await isFile(directory)) { await add(directory); continue; }
     const names = (await readdir(directory).catch(() => [] as string[])).filter((name) => name.endsWith(".jsonl"));
     for (const name of names) {
       const path = join(directory, name);
       const info = await stat(path).catch(() => undefined);
       if (info === undefined || !info.isFile() || info.size === 0) continue;
-      found.push(await candidate(path));
+      await add(path);
     }
   }
   return found.sort(byStart);
 }
 
 function byStart(left: Candidate, right: Candidate): number {
-  return left.startedAt < right.startedAt ? -1 : left.startedAt > right.startedAt ? 1 : left.path.localeCompare(right.path);
+  const a = left.startedAt ?? "";
+  const b = right.startedAt ?? "";
+  return a < b ? -1 : a > b ? 1 : left.path.localeCompare(right.path);
+}
+
+function readFlatCandidate(source: SourceSelection, project?: string): CandidateReader {
+  return async path => {
+    const capture = await antigravityCandidate(path);
+    if (capture === undefined) return source === "antigravity" ? undefined : legacyCandidate(path);
+    if (source !== "antigravity" && source !== "all") return undefined;
+    if (project !== undefined && capture.cwd !== project && !capture.cwd?.endsWith(`/${project}`)) return undefined;
+    return capture;
+  };
+}
+
+async function antigravityCaptures(home: string, project: string | undefined): Promise<Candidate[]> {
+  return candidatesIn([antigravityCaptureRoot(home)], readFlatCandidate("antigravity", project));
 }
 
 async function projectDirectories(home: string, layouts: SourceLayout[]): Promise<string[]> {
@@ -181,21 +227,36 @@ function layoutsFor(source: SourceSelection): SourceLayout[] {
 
 interface Roots {
   directories: string[];
-  /** True when the roots came from the working directory. */
-  implicit: boolean;
-  /** Directories to search when an id matches nothing in `directories`. */
-  widen?: () => Promise<string[]>;
+  captures?: Candidate[];
+  read?: CandidateReader;
+  /** Further candidates to search when an id matches no local session. */
+  widen?: () => Promise<Candidate[]>;
   /** Set when no session matched the working directory and every project of the source is used instead. */
   fallback?: string;
+}
+
+async function rootCandidates(roots: Roots): Promise<Candidate[]> {
+  return [...await candidatesIn(roots.directories, roots.read), ...(roots.captures ?? [])].sort(byStart);
+}
+
+function flatReader(options: ResolveSessionsOptions, source: SourceSelection): CandidateReader {
+  const env = options.env ?? process.env;
+  return readFlatCandidate(options.source === undefined && source !== "all" && env.DVDST_SOURCE === undefined ? "all" : source, options.project);
 }
 
 async function sessionRoots(options: ResolveSessionsOptions, home: string, source: SourceSelection): Promise<Roots> {
   const env = options.env ?? process.env;
   if (options.root !== undefined) {
     if (!(await isDirectory(options.root))) throw new SessionResolveError(`--root ${options.root} is not a directory`);
-    return { directories: [options.root], implicit: false };
+    return { directories: [options.root], read: flatReader(options, source) };
   }
   const layouts = layoutsFor(source);
+  const findCaptures = source === "antigravity" || source === "all";
+  const configured = env.DVDST_SESSION_ROOT;
+  if (options.project === undefined && configured !== undefined && configured.length > 0) {
+    return { directories: [configured], read: flatReader(options, source) };
+  }
+  const captures = findCaptures ? await antigravityCaptures(home, options.project) : [];
   const codex = source === "codex" || source === "all" ? await codexFiles(home, options, true) : [];
   if (options.project !== undefined) {
     const wanted = options.project;
@@ -204,23 +265,28 @@ async function sessionRoots(options: ResolveSessionsOptions, home: string, sourc
       const names = await readdir(layout.base(home)).catch(() => [] as string[]);
       matches.push(...names.sort().filter((name) => layout.matchesProject(name, wanted)).map((name) => join(layout.base(home), name)));
     }
-    if (matches.length === 0) {
-      throw new SessionResolveError(`--project ${wanted} matches no directory under ${layouts.map((layout) => layout.base(home)).join(" or ")}`);
+    if (matches.length === 0 && captures.length === 0) {
+      const bases = layouts.map(layout => layout.base(home));
+      if (source === "all" || source === "codex") bases.push(join(env.CODEX_HOME ?? join(home, ".codex"), "sessions"));
+      if (findCaptures) bases.push(antigravityCaptureRoot(home));
+      throw new SessionResolveError(`--project ${wanted} matches no sessions under ${bases.join(" or ")}`);
     }
-    return { directories: matches, implicit: false };
+    return { directories: matches, captures };
   }
-  const configured = env.DVDST_SESSION_ROOT;
-  if (configured !== undefined && configured.length > 0) return { directories: [configured], implicit: false };
   const cwd = options.cwd ?? process.cwd();
   const forCwd: string[] = [];
   for (const layout of layouts) {
     const directory = join(layout.base(home), layout.directoryFor(cwd));
     if (await isDirectory(directory)) forCwd.push(directory);
   }
-  if (forCwd.length > 0 || codex.length > 0) return { directories: [...forCwd, ...codex], implicit: true };
+  const localCaptures = captures.filter(entry => entry.cwd === resolve(cwd));
+  if (forCwd.length > 0 || codex.length > 0 || localCaptures.length > 0) {
+    return { directories: [...forCwd, ...codex], captures: localCaptures, ...(findCaptures ? { widen: async () => captures } : {}) };
+  }
   return {
-    directories: [...await projectDirectories(home, layouts), ...(source === "codex" || source === "all" ? await codexFiles(home, options) : [])], implicit: false,
-    fallback: `no ${source === "all" ? "pi, claude, or codex" : source} sessions recorded for the working directory ${resolve(cwd)}; selecting from every project instead. Pass --project <name> or --root <dir> to choose, or run from the project directory.`,
+    directories: [...await projectDirectories(home, layouts), ...(source === "codex" || source === "all" ? await codexFiles(home, options) : [])],
+    captures,
+    fallback: `no ${source === "all" ? "pi, claude, codex, or antigravity" : source} sessions recorded for the working directory ${resolve(cwd)}; selecting from every project instead. Pass --project <name> or --root <dir> to choose, or run from the project directory.`,
   };
 }
 
@@ -230,39 +296,39 @@ function sinceKey(since: string): string {
 }
 
 function matchesSpec(entry: Candidate, spec: string): boolean {
-  return entry.filename.startsWith(spec) || (entry.id !== undefined && entry.id.startsWith(spec));
+  return entry.filename.startsWith(spec) || entry.id?.startsWith(spec) === true || (entry.antigravity === true && entry.startedAt?.startsWith(spec) === true);
 }
 
-async function resolveSpec(spec: string, roots: Roots, notice: (message: string) => void): Promise<Candidate[]> {
-  if (await isFile(spec)) return [await candidate(spec)];
-  if (await isDirectory(spec)) return candidatesIn([spec]);
+async function resolveSpec(spec: string, roots: Roots, notice: (message: string) => void, read: CandidateReader): Promise<Candidate[]> {
+  if (await isFile(spec)) return [await antigravityCandidate(spec) ?? await legacyCandidate(spec)];
+  if (await isDirectory(spec)) return candidatesIn([spec], read);
 
   if (spec === "latest") {
     if (roots.fallback !== undefined) notice(roots.fallback);
-    const newest = (await candidatesIn(roots.directories)).at(-1);
-    if (newest === undefined) throw new SessionResolveError(`No session files under ${roots.directories.join(", ")}`);
+    const newest = (await rootCandidates(roots)).at(-1);
+    if (newest === undefined) throw new SessionResolveError("No session files match the selected source and scope");
     return [newest];
   }
   // An id names one session whichever agent wrote it, so the lookup covers
   // every source: first the projects of the working directory, then all of them.
-  let matches = (await candidatesIn(roots.directories)).filter((entry) => matchesSpec(entry, spec));
-  if (matches.length === 0 && roots.widen !== undefined) {
-    matches = (await candidatesIn(await roots.widen())).filter((entry) => matchesSpec(entry, spec));
+  let found = (await rootCandidates(roots)).filter((entry) => matchesSpec(entry, spec));
+  if (found.length === 0 && roots.widen !== undefined) {
+    found = (await roots.widen()).filter((entry) => matchesSpec(entry, spec));
   }
-  if (matches.length === 1) return matches;
-  if (matches.length === 0) {
+  if (found.length === 1) return found;
+  if (found.length === 0) {
     throw new SessionResolveError(
-      `No session matches ${JSON.stringify(spec)}. Pass a session file, a directory, a session id or id prefix, a filename timestamp prefix, or "latest". Use --root <dir> or --project <name> to choose where to look, and --source claude or --source codex to choose an agent.`,
+      `No session matches ${JSON.stringify(spec)}. Pass a session file, a directory, a session id or id prefix, a timestamp prefix, or "latest". Use --root <dir> or --project <name> to choose where to look, and --source to choose an agent.`,
     );
   }
-  const shown = matches.slice(-5).map((entry) => `  ${entry.filename}`).join("\n");
-  throw new SessionResolveError(`${JSON.stringify(spec)} matches ${matches.length} sessions; use a longer prefix. Newest matches:\n${shown}`);
+  const shown = found.slice(-5).map((entry) => `  ${entry.filename}`).join("\n");
+  throw new SessionResolveError(`${JSON.stringify(spec)} matches ${found.length} sessions; use a longer prefix. Newest matches:\n${shown}`);
 }
 
 function selectedSource(options: ResolveSessionsOptions): SourceSelection {
   const value = options.source ?? (options.env ?? process.env).DVDST_SOURCE ?? "pi";
-  if (value !== "pi" && value !== "claude" && value !== "codex" && value !== "all") throw new SessionResolveError(`--source must be pi, claude, codex, or all, not ${JSON.stringify(value)}`);
-  return value;
+  if (value !== "all" && !(SESSION_SOURCES as readonly string[]).includes(value)) throw new SessionResolveError(`--source must be pi, claude, codex, antigravity, or all, not ${JSON.stringify(value)}`);
+  return value as SourceSelection;
 }
 
 /**
@@ -287,17 +353,23 @@ export async function resolveSessions(options: ResolveSessionsOptions): Promise<
 
   let candidates: Candidate[];
   if (options.specs.length > 0) {
-    const allPaths = (await Promise.all(options.specs.map(async spec => await isFile(spec) || await isDirectory(spec)))).every(Boolean);
-    const roots = allPaths ? { directories: [], implicit: false } : await sessionRoots(options, home, source);
+    const paths = await Promise.all(options.specs.map(async spec => await isFile(spec) || await isDirectory(spec)));
+    const needsIdLookup = options.specs.some((spec, i) => spec !== "latest" && !paths[i]);
+    const roots: Roots = paths.every(Boolean) ? { directories: [] } : await sessionRoots(options, home, source);
     const explicit = options.root !== undefined || options.project !== undefined || options.source !== undefined;
     // `latest` stays inside the selected source; an id search may cross sources.
-    const idRoots: Roots = explicit || allPaths
-      ? roots
-      : { ...(await sessionRoots(options, home, "all")), widen: async () => [...await projectDirectories(home, LAYOUTS), ...await codexFiles(home, options)] };
+    const idRoots: Roots = explicit || !needsIdLookup ? roots : {
+      ...(await sessionRoots(options, home, "all")),
+      widen: async () => rootCandidates({
+        directories: [...await projectDirectories(home, LAYOUTS), ...await codexFiles(home, options)],
+        captures: await antigravityCaptures(home, undefined),
+      }),
+    };
+    const read = flatReader(options, source);
     const seen = new Set<string>();
     candidates = [];
     for (const spec of options.specs) {
-      for (const entry of await resolveSpec(spec, spec === "latest" ? roots : idRoots, notice)) {
+      for (const entry of await resolveSpec(spec, spec === "latest" ? roots : idRoots, notice, read)) {
         if (!seen.has(entry.path)) {
           seen.add(entry.path);
           candidates.push(entry);
@@ -307,7 +379,7 @@ export async function resolveSessions(options: ResolveSessionsOptions): Promise<
   } else if (selecting) {
     const roots = await sessionRoots(options, home, source);
     if (roots.fallback !== undefined) notice(roots.fallback);
-    candidates = await candidatesIn(roots.directories);
+    candidates = await rootCandidates(roots);
   } else {
     const current = env.PI_SESSION_FILE;
     if (current === undefined || current.length === 0) {
@@ -318,7 +390,9 @@ export async function resolveSessions(options: ResolveSessionsOptions): Promise<
 
   if (options.since !== undefined) {
     const key = sinceKey(options.since);
-    candidates = candidates.filter((entry) => entry.startedAt >= key);
+    const timestamp = Date.parse(key);
+    const captureKey = Number.isNaN(timestamp) ? key : new Date(timestamp).toISOString();
+    candidates = candidates.filter((entry) => entry.startedAt !== null && entry.startedAt >= (entry.antigravity ? captureKey : key));
   }
   if (options.last !== undefined) candidates = candidates.slice(-options.last);
   return candidates.map((entry) => entry.path);

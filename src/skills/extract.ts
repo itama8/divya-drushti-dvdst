@@ -51,7 +51,7 @@ interface ToolResultRecord {
   schemaVersion: number;
   toolCallId: string;
   toolName: string;
-  isError: boolean;
+  isError: boolean | null;
   text: string;
   entryId: string;
   source: SourceReference;
@@ -220,8 +220,8 @@ export function deriveSkillEvidence(rawMessages: Omit<MessageRecord, "turn">[], 
     if (path === undefined || !(/SKILL\.md$/.test(path))) continue;
     const result = resultByCallId.get(call.toolCallId);
     const entryTurn = turnByEntry.get(call.entryId) ?? -1;
-    const loaded = result !== undefined && !result.isError;
-    const loadStatus: SkillLoadStatus = result === undefined ? "unconfirmed" : result.isError ? "failed" : "loaded";
+    const loaded = result?.isError === false;
+    const loadStatus: SkillLoadStatus = loaded ? "loaded" : result?.isError === true ? "failed" : "unconfirmed";
     const baseLine = result === undefined ? call.source.line : result.source.line;
     const nextAssistant = messages.find((item) => item.turn === entryTurn && item.role === "assistant" && item.source.line > baseLine);
     seeds.push({

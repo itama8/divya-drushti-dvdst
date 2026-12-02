@@ -20,12 +20,14 @@ export interface InspectionQueryOptions {
   name?: string;
   operation?: "read" | "write" | "edit" | "mutation";
   basis?: "explicit-file-tool" | "inferred-shell";
-  outcome?: "succeeded" | "failed" | "unfinished";
+  outcome?: "succeeded" | "failed" | "unfinished" | "unknown";
   loadStatus?: "expanded" | "loaded" | "failed" | "unconfirmed";
   view?: "invocations" | "spans" | "attributions";
 }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-const outcome = (call: Row) => call.resultLine === null ? "unfinished" : call.isError === true || typeof call.exitCode === "number" && call.exitCode !== 0 ? "failed" : "succeeded";
+const outcome = (call: Row) => call.resultLine === null ? "unfinished"
+  : call.isError === true || typeof call.exitCode === "number" && call.exitCode !== 0 ? "failed"
+  : call.isError === false ? "succeeded" : "unknown";
 
 /** Validate before source selection so invalid filters never look like an empty query. */
 export function validateInspectionOptions(kind: InspectionKind, options: InspectionQueryOptions): void {
@@ -80,8 +82,11 @@ export function queryInspection(session: SessionData, kind: InspectionKind, opti
       source: { ...(message.metadata.id === null ? {} : { entryId: message.metadata.id }), line: message.metadata.line, byteStart: message.metadata.byteStart, byteEnd: message.metadata.byteEnd } }));
     const calls = callEntries.map(({ row, source, message }) => ({ schemaVersion: 1, toolCallId: row.callId as string, name: row.tool as string, arguments: row.args as Record<string, unknown>, entryId: message.metadata.id!, source }));
     // Use the canonical call/result join, including Codex polling completion, rather than inventing empty results.
-    const results = callEntries.filter(({ row }) => row.resultLine !== null).map(({ row }) => ({ schemaVersion: 1, toolCallId: row.callId as string, toolName: row.tool as string,
-      isError: outcome(row) === "failed", text: row.resultText as string, entryId: `result:${row.resultLine}`, source: session.records.find(record => record.source.line === row.resultLine)!.source }));
+    const results = callEntries.filter(({ row }) => row.resultLine !== null).map(({ row }) => ({
+      schemaVersion: 1, toolCallId: row.callId as string, toolName: row.tool as string,
+      isError: outcome(row) === "failed" ? true : row.isError as boolean | null, text: typeof row.resultText === "string" ? row.resultText : "",
+      entryId: `result:${row.resultLine}`, source: session.records.find(record => record.source.line === row.resultLine)!.source,
+    }));
     const evidence = deriveSkillEvidence(messages, calls, results, session.session);
     const view = options.view ?? "invocations";
     const seeds = evidence.invocationLines.filter(seed => (options.name === undefined || seed.name.includes(options.name)) && (options.loadStatus === undefined || seed.loadStatus === options.loadStatus));
