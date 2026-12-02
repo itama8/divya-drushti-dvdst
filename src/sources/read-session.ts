@@ -1,7 +1,10 @@
-import { isObject, readJsonlSnapshot, type SourceRecord } from "../pi/read-jsonl.js";
+import { isObject, parseJsonlSnapshot, readJsonlSnapshot, type SourceRecord } from "../pi/read-jsonl.js";
 import { claudeToCanonical, isClaudeEntry } from "./claude.js";
 import { codexToCanonical } from "./codex.js";
 import { normalizeAntigravityToolRecord } from "./antigravity-tools.js";
+
+import { parseAntigravityLocator } from "./antigravity-locator.js";
+import { readAntigravitySaved } from "./antigravity-saved.js";
 
 export const SESSION_SOURCES = ["pi", "claude", "codex", "antigravity"] as const;
 export type SessionSource = typeof SESSION_SOURCES[number];
@@ -69,7 +72,17 @@ export function detectSource(records: SourceRecord[]): SessionSource {
  * shape and is returned as read.
  */
 export async function readSessionRecords(path: string): Promise<{ source: SessionSource; records: SourceRecord[]; lines: number; fingerprint: string }> {
-  const { records: raw, fingerprint } = await readJsonlSnapshot(path);
+  const native = parseAntigravityLocator(path);
+  const { records: raw, fingerprint } = native === undefined ? await readJsonlSnapshot(path)
+    : await parseJsonlSnapshot([Buffer.from(await readAntigravitySaved(native.dataRoot, native.id, { failIfUnreadable: true }))]);
+  if (native !== undefined) {
+    for (const record of raw) {
+      if (!isObject(record.value)) continue;
+      const { nativeSource, supplementalNativeSource } = record.value;
+      if (nativeSource !== undefined) record.source.nativeSource = nativeSource;
+      if (supplementalNativeSource !== undefined) record.source.supplementalNativeSource = supplementalNativeSource;
+    }
+  }
   const source = detectSource(raw);
   // `lines` counts the entries of the file itself, which a conversion may merge or drop.
   return { source, records: canonicalRecords(raw, source), lines: raw.length, fingerprint };

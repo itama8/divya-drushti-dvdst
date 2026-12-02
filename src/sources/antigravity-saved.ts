@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { isObject } from "../pi/read-jsonl.js";
-import type { AntigravityNativeRead } from "./antigravity-native.js";
+import { join } from "node:path";
+import { hasAntigravityBrain, loadAntigravityBrain } from "./antigravity-brain.js";
+import { readAntigravitySession, type AntigravityNativeRead } from "./antigravity-native.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -65,4 +67,24 @@ export function serializeAntigravitySaved(native: AntigravityNativeRead, transcr
     header.nativeSource = { ...native.header.nativeSource, generatedTranscript: supplement.nativeSource };
   }
   return [header, ...records].map(record => JSON.stringify(record)).join("\n") + "\n";
+}
+
+/** The same saved-history view backs explicit imports and direct analysis. */
+export async function readAntigravitySaved(dataRoot: string, id: string, options: { format?: "sqlite"; failIfUnreadable?: boolean } = {}) {
+  const logs = join(dataRoot, "brain", id, ".system_generated", "logs");
+  const native = await readAntigravitySession(dataRoot, id);
+  if (options.format === "sqlite") return serializeAntigravitySaved(native);
+  const { coverage } = native;
+  let transcript: string | undefined;
+  try {
+    if (await hasAntigravityBrain(logs)) transcript = await loadAntigravityBrain(logs, native.session);
+  } catch (error) {
+    coverage.issues.push({ path: logs, message: error instanceof Error ? error.message : String(error) });
+  }
+  const hasTrajectory = coverage.userMessages > 0 || coverage.assistantMessages > 0 || coverage.toolResults > 0;
+  if (transcript !== undefined && !hasTrajectory) return transcript;
+  if (options.failIfUnreadable && (coverage.kind === "unavailable" || coverage.kind === "metadata-only") && coverage.issues.length > 0) {
+    throw new Error(`Could not read saved Antigravity history: ${coverage.issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
+  }
+  return serializeAntigravitySaved(native, transcript);
 }

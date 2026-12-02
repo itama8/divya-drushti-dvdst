@@ -3,8 +3,8 @@ const f = (name: string, type: string, description: string): FieldSpec => ({ nam
 const identity = [
   f("session", "string", "Recorded session ID; may be shared by multiple segments."),
   f("source", "string", "pi, claude, codex, or antigravity."),
-  f("segment", "string", "Absolute file actually parsed, including a stored raw snapshot when selected."),
-  f("fingerprint", "string", "SHA-256 of exact raw segment bytes."),
+  f("segment", "string", "Absolute file path (including a stored snapshot) or saved Antigravity locator."),
+  f("fingerprint", "string", "SHA-256 of file bytes or the reconstructed Antigravity snapshot."),
   f("line", "number", "Raw source entry line; merged calls cite their own block entry."),
   f("byteStart", "number", "Raw source entry start byte."), f("byteEnd", "number", "Exclusive raw source entry end byte."),
   f("callId", "string|null", "Underlying call ID; null for message evidence."),
@@ -14,7 +14,7 @@ const identity = [
 ];
 const outcome = [f("outcome", "string", "succeeded, failed, unfinished (no result), or unknown (result without an observed outcome)."),
   f("isError", "boolean|null", "Recorded error flag; null without a known outcome."), f("exitCode", "number|null", "Recorded/parsed exit code, where available. Nonzero is failed even if isError is false.")];
-const contract = "Exploration contract only: pass --contract exploration. Legacy output remains the default and has different fields/meanings. Default 20 rows; filter before offset/limit. --page wraps rows with schemaVersion, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources, selectionMode, and snapshot. Complete means all selected segments read, not full history or all rows returned.";
+const contract = "Exploration contract only: pass --contract exploration. Legacy output remains the default and has different fields/meanings. Default 20 rows; filter before offset/limit. --page wraps rows with schemaVersion, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources, selectionMode, and snapshot. Optional discoveryIssues lists native inventory failures. Complete means discovery succeeded and every selected segment could be read.";
 export const FILES_SCHEMA: StreamSpec = { description: `${contract} One row per explicit file-tool target or inferred shell effect, including failed/unfinished attempts. No aggregation or unknown-effect reconstruction.`, fields: [
   ...identity, f("path", "string", "Target normalized relative to recorded cwd where inside it."), f("sourcePath", "string", "Literal target from normalized tool args or shell-effect parser; not necessarily raw provider syntax."),
   f("operation", "string", "read, write, edit, or mutation (shell mutation type unspecified)."), f("basis", "string", "explicit-file-tool or inferred-shell; both describe attempted targets."), f("via", "string", "Normalized tool name or shell syntax/program naming this effect."), ...outcome,

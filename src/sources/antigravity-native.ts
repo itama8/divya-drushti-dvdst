@@ -8,8 +8,7 @@ import {
   decodeNativeStep, nativeSummaryCreatedAt, nativeTrajectoryMetadata,
   type NativeStep, type NativeToolCall,
 } from "./antigravity-native-wire.js";
-
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+import { ANTIGRAVITY_SESSION_ID } from "./antigravity-locator.js";
 
 type Locator =
   | { path: string; table: "conversation_summaries" | "conversations_fts" | "steps"; rowid: number; step?: number }
@@ -137,6 +136,18 @@ function addMetadata(session: AntigravityNativeSession, fields: Partial<Antigrav
   Object.assign(session, { ...fields, ...session });
 }
 
+function trajectoryMetadataFields(db: DatabaseSync, path: string): Partial<AntigravityNativeSession> {
+  if (!hasNativeTable(db, "trajectory_metadata_blob")) return {};
+  const row = db.prepare("select data from trajectory_metadata_blob where id = 'main'").get();
+  const metadata = nativeTrajectoryMetadata(row?.data);
+  const workspace = workspaceFields(metadata.workspaceUris);
+  if (!row || (!metadata.timestamp && !workspace.workspacePaths)) return {};
+  return {
+    ...workspace, ...(metadata.timestamp ? { timestamp: metadata.timestamp } : {}),
+    metadataSource: { path, table: "trajectory_metadata_blob", key: "main" },
+  };
+}
+
 const pointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 
 function searchChunksSql(db: DatabaseSync): string | undefined {
@@ -158,7 +169,7 @@ function searchChunksSql(db: DatabaseSync): string | undefined {
   throw new Error("This Antigravity search index requires a Node.js SQLite build with FTS5");
 }
 
-async function inventory(dataRoot: string, id?: string): Promise<AntigravityNativeInventory> {
+async function inventory(dataRoot: string, id?: string, discoverTrajectoryMetadata = false): Promise<AntigravityNativeInventory> {
   const issues: AntigravityNativeIssue[] = [];
   const sessions = new Map<string, AntigravityNativeSession>();
   function get(sessionId: string) {
@@ -184,7 +195,7 @@ async function inventory(dataRoot: string, id?: string): Promise<AntigravityNati
       const rows = !hasNativeTable(db, "conversation_summaries") ? []
         : id ? db.prepare(sql + " where conversation_id = ?").all(id) : db.prepare(sql).all();
       for (const row of rows) {
-        if (typeof row.conversation_id !== "string" || !UUID.test(row.conversation_id) || typeof row.rowid !== "number") continue;
+        if (typeof row.conversation_id !== "string" || !ANTIGRAVITY_SESSION_ID.test(row.conversation_id) || typeof row.rowid !== "number") continue;
         const session = get(row.conversation_id);
         const timestamp = nativeSummaryCreatedAt(row.raw_summary, row.conversation_id);
         const updated = updatedAt(row.last_modified_time);
@@ -203,7 +214,7 @@ async function inventory(dataRoot: string, id?: string): Promise<AntigravityNati
         const query = id ? db.prepare(sql + " where conversation_id = ? group by conversation_id").all(id)
           : db.prepare(sql + " group by conversation_id").all();
         for (const row of query) {
-          if (typeof row.conversation_id === "string" && UUID.test(row.conversation_id) && typeof row.rowid === "number") {
+          if (typeof row.conversation_id === "string" && ANTIGRAVITY_SESSION_ID.test(row.conversation_id) && typeof row.rowid === "number") {
             addMetadata(get(row.conversation_id), {
               metadataSource: { path: summaryPath, table: "conversations_fts", rowid: row.rowid },
             });
@@ -223,7 +234,7 @@ async function inventory(dataRoot: string, id?: string): Promise<AntigravityNati
     for (const [group, conversations] of Object.entries(cache)) {
       if (!isObject(conversations)) continue;
       for (const [sessionId, value] of Object.entries(conversations)) {
-        if (!UUID.test(sessionId) || (id && id !== sessionId) || !isObject(value) || !isObject(value.summary)) continue;
+        if (!ANTIGRAVITY_SESSION_ID.test(sessionId) || (id && id !== sessionId) || !isObject(value) || !isObject(value.summary)) continue;
         const summary = value.summary;
         if (summary.ID !== sessionId) continue;
         const updated = updatedAt(summary.UpdatedAt) ?? updatedAt(value.last_modified_time);
@@ -251,11 +262,22 @@ async function inventory(dataRoot: string, id?: string): Promise<AntigravityNati
     });
     for (const entry of entries) {
       const sessionId = basename(entry.name, ".db");
-      if (entry.isFile() && entry.name.endsWith(".db") && UUID.test(sessionId)) {
+      if (entry.isFile() && entry.name.endsWith(".db") && ANTIGRAVITY_SESSION_ID.test(sessionId)) {
         get(sessionId).databasePath = join(conversationsPath, entry.name);
       }
     }
   });
+  // A database can outlive its summary/index. Read only its trajectory header
+  // when project or time discovery has no usable metadata.
+  if (discoverTrajectoryMetadata) {
+    for (const session of sessions.values()) {
+      const path = session.databasePath;
+      if (!path || (session.workspacePaths?.length && (session.timestamp || session.updatedAt))) continue;
+      await inspect(path, async () => {
+        addMetadata(session, await withNativeDatabase(path, db => trajectoryMetadataFields(db, path)));
+      });
+    }
+  }
   return {
     dataRoot,
     sessions: [...sessions.values()].sort((a, b) =>
@@ -264,8 +286,24 @@ async function inventory(dataRoot: string, id?: string): Promise<AntigravityNati
   };
 }
 
-export async function enumerateAntigravitySessions(homeOrDataRoot: string): Promise<AntigravityNativeInventory> {
-  return inventory(await resolveDataRoot(homeOrDataRoot));
+export async function enumerateAntigravitySessions(homeOrDataRoot: string, id?: string): Promise<AntigravityNativeInventory> {
+  if (id !== undefined && !ANTIGRAVITY_SESSION_ID.test(id)) throw new Error("Expected a full Antigravity conversation UUID");
+  return inventory(await resolveDataRoot(homeOrDataRoot), id, true);
+}
+
+export async function inventoryAntigravityProfiles(home: string, explicitRoot?: string) {
+  const roots = await discoverAntigravityDataRoots(home, explicitRoot);
+  const profiles = await Promise.all(roots.map(async root => {
+    try {
+      return await enumerateAntigravitySessions(root);
+    } catch (error) {
+      return { dataRoot: root, sessions: [], issues: [{ path: root, message: error instanceof Error ? error.message : String(error) }] };
+    }
+  }));
+  return {
+    sessions: profiles.flatMap(profile => profile.sessions.map(session => ({ ...session, dataRoot: profile.dataRoot }))),
+    issues: profiles.flatMap(profile => profile.issues.map(issue => ({ dataRoot: profile.dataRoot, issue }))),
+  };
 }
 
 interface LocatedStep {
@@ -350,7 +388,7 @@ function buildTrajectory(rows: LocatedStep[], coverage: AntigravityNativeCoverag
 }
 
 export async function readAntigravitySession(homeOrDataRoot: string, id: string): Promise<AntigravityNativeRead> {
-  if (!UUID.test(id)) throw new Error("Antigravity native history requires a full conversation UUID");
+  if (!ANTIGRAVITY_SESSION_ID.test(id)) throw new Error("Antigravity native history requires a full conversation UUID");
   const dataRoot = await resolveDataRoot(homeOrDataRoot);
   const { sessions, issues } = await inventory(dataRoot, id);
   const session = sessions[0];
@@ -371,18 +409,12 @@ export async function readAntigravitySession(homeOrDataRoot: string, id: string)
   if (databasePath) {
     try {
       const rows = await withNativeDatabase(databasePath, db => {
-        if (hasNativeTable(db, "trajectory_metadata_blob")) {
-          try {
-            const row = db.prepare("select data from trajectory_metadata_blob where id = 'main'").get();
-            const metadata = nativeTrajectoryMetadata(row?.data);
-            const workspace = workspaceFields(metadata.workspaceUris);
-            if (row && (metadata.timestamp || workspace.workspacePaths)) {
-              trajectoryMetadata = { path: databasePath, table: "trajectory_metadata_blob", key: "main" };
-              addMetadata(session, { ...workspace, ...(metadata.timestamp ? { timestamp: metadata.timestamp } : {}) });
-            }
-          } catch {
-            coverage.caveats.push("Trajectory metadata could not be decoded.");
-          }
+        try {
+          const { metadataSource, ...fields } = trajectoryMetadataFields(db, databasePath);
+          trajectoryMetadata = metadataSource;
+          addMetadata(session, fields);
+        } catch {
+          coverage.caveats.push("Trajectory metadata could not be decoded.");
         }
         return db.prepare("select idx, step_type, status, step_format, has_subtrajectory, step_payload from steps order by idx").all().map(row => {
           const index = nonNegative(row.idx);

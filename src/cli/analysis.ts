@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import type { AntigravityNativeIssue } from "../sources/antigravity-native.js";
 import { CLI_OPTIONS, parserOptions } from "./command-options.js";
 import { parseArgs } from "node:util";
 import { extractorDirectories, findExtractor, listExtractorFiles, loadExtractorFile, type LoadedExtractor } from "../analysis/extractors.js";
@@ -153,7 +154,9 @@ async function main(): Promise<void> {
   }
   let emitted = 0;
 
+  const discoveryIssues: AntigravityNativeIssue[] = [];
   const paths = await resolveSessions({
+    nativeAntigravity: true, onDiscoveryIssue: issue => discoveryIssues.push(issue),
     specs,
     ...(values.root === undefined ? {} : { root: values.root }),
     ...(values.project === undefined ? {} : { project: values.project }),
@@ -218,6 +221,7 @@ async function main(): Promise<void> {
   }
   // Stdout stays pure data; an exhausted offset is said on stderr.
   if (builtIn !== undefined && offset > 0 && offset >= matched) console.error(offsetNotice(offset, matched));
+  if (discoveryIssues.length > 0) process.exitCode = 1;
   if (failed > 0) {
     console.error(`${failed} of ${paths.length} sessions could not be read`);
     process.exitCode = 1;

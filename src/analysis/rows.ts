@@ -1,4 +1,5 @@
-import { basename, relative, resolve } from "node:path";
+import { basename, relative } from "node:path";
+import { segmentLocation } from "../sources/antigravity-locator.js";
 import { parseBashEffects } from "../pi/bash-effects.js";
 import { TOOL_FAMILY_DESCRIPTION, toolFamily } from "./tool-family.js";
 import { classifyCommand, type CommandClassRule } from "../pi/classify-commands.js";
@@ -39,7 +40,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
     fields: [
       SESSION_FIELD,
       field("source", "string", "Session source: pi, claude, codex, or antigravity."),
-      field("path", "string", "Session file the row was read from."),
+      field("path", "string", "Session file path or saved Antigravity locator."),
       field("cwd", "string|null", "Working directory recorded in the session header."),
       field("startedAt", "string|null", "Timestamp of the session header."),
       field("endedAt", "string|null", "Timestamp of the last entry."),
@@ -80,7 +81,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
     fields: [
       SESSION_FIELD,
       field("turn", "number", "1-based index of the assistant message in the session. calls.turn joins to it."),
-      field("line", "number", "Line of the assistant message in the session file."),
+      field("line", "number", "Line of the assistant message in the file or reconstructed Antigravity snapshot."),
       field("userTurn", "number", "Count of user messages so far. All turns that answer one prompt share it."),
       field("startedAt", "string|null", "When the agent started the request. Null for Claude Code and Codex, which do not record it."),
       field("endedAt", "string|null", "When the finished message was appended. For Claude Code, when its last block arrived."),
@@ -110,10 +111,12 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       field("seq", "number", "1-based index of the call in the session."),
       field("turn", "number", "turns.turn of the assistant message that made the call."),
       field("userTurn", "number", "Count of user messages so far."),
-      field("line", "number", "Line of the assistant message in the session file."),
+      field("line", "number", "Line of the assistant message in the file or reconstructed Antigravity snapshot."),
+      { name: "nativeSource", type: "any", description: "Native Antigravity locator of the requesting step, for direct reads.", optional: true },
+      { name: "resultNativeSource", type: "any", description: "Native Antigravity locator of the matched result, for direct reads.", optional: true },
       field("resultLine", "number|null", "Line of the tool result. Null when the session has no result for the call."),
       field("callId", "string", "Tool call id. Joins to toolCallId in the store streams."),
-      field("ref", "string|null", "Exact call reference for dvdst call --ref. Pins the file and raw snapshot; refresh after any file change. Null for rows derived without a fingerprint."),
+      field("ref", "string|null", "Exact call reference for dvdst call --ref. Pins the segment and snapshot. Refresh if the snapshot changes. Null for rows derived without a fingerprint."),
       field("tool", "string", "Tool name. The core tools are bash, read, edit, and write for every source; other tools keep the name their agent gives them."),
       field("family", "string", TOOL_FAMILY_DESCRIPTION),
       field("model", "string|null", "Model that made the call."),
@@ -224,7 +227,7 @@ function relativeToCwd(path: string, cwd: string | null): string {
 export function deriveRows(records: SourceRecord[], sourcePath: string, options: { full?: boolean; commandClasses?: CommandClassRule[]; fingerprint?: string } = {}): SessionRows {
   const full = options.full === true;
   const commandClasses = options.commandClasses ?? [];
-  const path = resolve(sourcePath);
+  const segment = segmentLocation(sourcePath);
   let session = sessionIdFromFilename(basename(sourcePath)) ?? basename(sourcePath);
   let cwd: string | null = null;
   let source = "pi";
@@ -334,8 +337,9 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
           userTurn,
           line,
           resultLine: null,
+          ...(record.source.nativeSource === undefined ? {} : { nativeSource: record.source.nativeSource }),
           callId: block.id,
-          ref: options.fingerprint === undefined ? null : encodeCallReference({ v: 1, path: resolve(sourcePath), fingerprint: options.fingerprint, callId: block.id as string, line }),
+          ref: options.fingerprint === undefined ? null : encodeCallReference({ v: 1, path: segment, fingerprint: options.fingerprint, callId: block.id as string, line }),
           tool: block.name,
           family: toolFamily(block.name as string),
           model,
@@ -386,6 +390,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
       const recordedDurationMs = source === "antigravity" && typeof details.durationSeconds === "number"
         ? numberOrNull(details.durationSeconds * 1000) : null;
       call.resultLine = line;
+      if (record.source.nativeSource !== undefined) call.resultNativeSource = record.source.nativeSource;
       call.endedAt = finishedAt;
       call.durationMs = recordedDurationMs !== null && recordedDurationMs >= 0 ? recordedDurationMs
         : savedStep ? null : elapsed(call.startedAt as string | null, finishedAt);
@@ -437,7 +442,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
   const overview: Row = {
     session,
     source,
-    path,
+    path: segment,
     cwd,
     startedAt,
     endedAt,

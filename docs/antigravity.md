@@ -4,14 +4,36 @@ DVDST reads Google Antigravity CLI history, including the local Antigravity
 profiles created by T3 Code's ACP integration. It also reads saved CLI
 `stream-json` and ACP captures. All imports run locally from existing evidence.
 
-## Find and import a saved conversation
+## Analyze saved conversations directly
+
+```bash
+dvdst overview --source antigravity --project omakase-v2 --last 10
+dvdst calls <id-or-prefix> --source antigravity --project omakase-v2 --family shell
+dvdst search <id-or-prefix> --source antigravity --project omakase-v2 --query 'test failure' --in all --page
+dvdst call --ref '<ref from calls or a command/result search hit>'
+dvdst message --ref '<messageRef from search>'
+```
+
+Analysis discovers the default CLI profile, local T3 Code Antigravity ACP
+profiles, and captures in `~/.gemini/antigravity-cli/dvdst/`.
+`--source all` includes these sources. Project selection uses recorded cwd and
+workspace paths. `latest`, `--last`, and `--since` use the saved start time
+when available and the recorded update time otherwise. An explicit `--root`
+selects a flat capture directory. With no project filter, `DVDST_SESSION_ROOT`
+also selects a flat directory.
+
+For saved history, copy the `antigravity-native:…` locator from `overview.path`
+to select that exact profile and conversation. `call <session> --seq N` and
+`message <session> --seq N` also accept discovery flags. If several profiles or
+captures match an ID or prefix, use the native locator or the capture's exact
+file path. Each representation is an independent source in a multi-session
+query, so select one when counting conversations.
+
+## List or export saved history
 
 ```bash
 dvdst antigravity-list --project omakase-v2
 dvdst antigravity-import --session <id-or-prefix> --out /path/to/session.jsonl
-dvdst overview /path/to/session.jsonl
-dvdst calls /path/to/session.jsonl --family shell
-dvdst messages /path/to/session.jsonl --role user --kind human
 ```
 
 The list command returns a JSON object with `sessions` and `issues`. It checks
@@ -21,13 +43,13 @@ A saved conversation can have an index entry and an empty trajectory.
 
 For a saved session, `--format transcript` selects the generated transcript
 under its `brain` directory. `--format sqlite` selects the native database.
-Automatic selection uses SQLite for the trajectory and fills in planner model
+Direct analysis and automatic import use SQLite for the trajectory and fill in planner model
 and token fields from generated transcript steps when their recorded content
 matches. A generated transcript can supply the trajectory when SQLite has no
 usable steps. Native SQLite requires
 Node 22.13 or newer with built-in SQLite enabled.
-Both forms represent the same session. Choose one capture for a cross-session
-query so totals count that session once.
+Use an exported JSONL when a file-based workflow needs a stable snapshot,
+such as ingestion or handoff.
 
 SQLite trajectories can link tool requests and results when they share a
 recorded call ID. Generated transcripts preserve planner tool requests and keep
@@ -66,10 +88,24 @@ dvdst ingest /path/to/session.jsonl --store .dvdst/store
 Each import starts with a versioned `antigravity_session` header. Its
 `capture` and `coverage` metadata describe the evidence the importer could
 read. Inspect those fields with `dvdst overview <file> --fields capture,coverage`.
-Native source locators on records identify the input line or database
-row used to construct them. DVDST query references and store snapshots pin
-the exact bytes of the imported JSONL. Keep the original capture or database
-if you need to inspect the producer's raw representation.
+Native source locators identify the database row or generated-transcript
+file and byte range supporting the evidence. Direct reads expose these in
+`calls.nativeSource`, `calls.resultNativeSource`, and message/search `sources`.
+For direct history, row line and byte offsets address the in-memory JSONL
+snapshot. The SHA-256 covers the same bytes as an automatic import of the same
+saved view. Refs also pin the profile locator and call or message identity.
+An old ref fails when the reconstructed snapshot differs, including when
+matched transcript metadata changes. Unrelated database changes that leave the
+snapshot identical keep refs valid. Refresh `calls`, `messages`, or `search`
+after a stale ref. A removed or unreadable session produces a read error.
+
+A query page counts successfully read sources. Selected sessions that fail to
+load are listed in `failedSources`. Inventory errors appear in
+`discoveryIssues` when a page is available. Both produce `complete: false`
+and a nonzero exit. Inspect `overview.coverage` separately for missing steps,
+generic evidence, and reader fallback. Keep the original capture or database
+to inspect producer bytes. Export an analysis snapshot when you need to keep
+it across later changes to the saved session.
 
 Tool arguments retain recorded keys. DVDST normalizes common Antigravity
 command and file tools for `calls`, `commands`, and `files`. Outcome,

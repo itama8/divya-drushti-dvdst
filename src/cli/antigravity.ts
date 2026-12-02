@@ -3,21 +3,12 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { antigravityMatchesProject } from "../pi/resolve-sessions.js";
-import { antigravityBrainToJsonl, hasAntigravityBrain, loadAntigravityBrain } from "../sources/antigravity-brain.js";
-import { discoverAntigravityDataRoots, enumerateAntigravitySessions, readAntigravitySession } from "../sources/antigravity-native.js";
-import { serializeAntigravitySaved } from "../sources/antigravity-saved.js";
+import { antigravityBrainToJsonl, loadAntigravityBrain } from "../sources/antigravity-brain.js";
+import { inventoryAntigravityProfiles } from "../sources/antigravity-native.js";
+import { readAntigravitySaved } from "../sources/antigravity-saved.js";
 import { convertAntigravityStream } from "../sources/antigravity-stream.js";
 import { CLI_OPTIONS, parserOptions } from "./command-options.js";
 import { guardStdout } from "./stdout.js";
-
-async function inventory(dataRoot: string | undefined) {
-  const roots = await discoverAntigravityDataRoots(homedir(), dataRoot);
-  const profiles = await Promise.all(roots.map(root => enumerateAntigravitySessions(root)));
-  return {
-    sessions: profiles.flatMap(profile => profile.sessions.map(session => ({ ...session, dataRoot: profile.dataRoot }))),
-    issues: profiles.flatMap(profile => profile.issues.map(issue => ({ dataRoot: profile.dataRoot, issue }))),
-  };
-}
 
 async function readInput(input: string): Promise<string> {
   if (input !== "-") return readFile(input, "utf8");
@@ -58,7 +49,7 @@ async function main(): Promise<void> {
     if ([values.input, values.session, values.format, values.out].some(value => value !== undefined)) {
       throw new Error("antigravity-list accepts --project and --data-root.");
     }
-    const { sessions, issues } = await inventory(values["data-root"]);
+    const { sessions, issues } = await inventoryAntigravityProfiles(homedir(), values["data-root"]);
     const project = values.project;
     const selected = project === undefined ? sessions : sessions.filter(session =>
       [session.cwd, ...session.workspacePaths ?? []].some(path => antigravityMatchesProject(path, project)));
@@ -82,7 +73,7 @@ async function main(): Promise<void> {
     const { format, session: prefix } = values;
     if (!prefix) throw new Error("Provide --session for saved history or --input for a recorded stream.");
     if (format !== undefined && format !== "transcript" && format !== "sqlite") throw new Error("--session without --input supports --format transcript or sqlite.");
-    const { sessions, issues } = await inventory(values["data-root"]);
+    const { sessions, issues } = await inventoryAntigravityProfiles(homedir(), values["data-root"]);
     const matches = sessions.filter(session => session.id.toLowerCase().startsWith(prefix.toLowerCase()));
     if (matches.length === 0) {
       const details = issues.length ? ` Profile issues: ${JSON.stringify(issues)}` : "";
@@ -91,23 +82,9 @@ async function main(): Promise<void> {
     if (matches.length > 1) throw new Error("Multiple saved Antigravity conversations match. Use the full ID and, if needed, --data-root.");
     const selected = matches[0]!;
     const { id, dataRoot } = selected;
-    const logs = join(dataRoot, "brain", id, ".system_generated", "logs");
-    if (format === "transcript") {
-      jsonl = await loadAntigravityBrain(logs, selected);
-    } else {
-      const native = await readAntigravitySession(dataRoot, id);
-      const { coverage } = native;
-      let transcript: string | undefined;
-      if (format === undefined) {
-        try {
-          if (await hasAntigravityBrain(logs)) transcript = await loadAntigravityBrain(logs, native.session);
-        } catch (error) {
-          coverage.issues.push({ path: logs, message: error instanceof Error ? error.message : String(error) });
-        }
-      }
-      const hasTrajectory = coverage.userMessages > 0 || coverage.assistantMessages > 0 || coverage.toolResults > 0;
-      jsonl = transcript !== undefined && !hasTrajectory ? transcript : serializeAntigravitySaved(native, transcript);
-    }
+    jsonl = format === "transcript"
+      ? await loadAntigravityBrain(join(dataRoot, "brain", id, ".system_generated", "logs"), selected)
+      : await readAntigravitySaved(dataRoot, id, format === undefined ? {} : { format });
   }
   if (values.out === undefined) process.stdout.write(jsonl);
   else await writeCapture(values.out, jsonl);

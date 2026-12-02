@@ -43,7 +43,8 @@ describe("capability catalog", () => {
     assert.deepEqual(search.sessionSources, ["pi", "claude", "codex", "antigravity"]);
     assert.equal(detail("message").options.limit!.effectiveDefault, 2000);
     assert.equal(detail("call").options.limit!.effectiveDefault, 4096);
-    assert.ok(!Object.hasOwn(detail("message").options, "source"));
+    assert.ok(detail("message").options.source?.choices?.includes("antigravity"));
+    assert.ok(detail("call").options.source?.choices?.includes("antigravity"));
     assert.equal(detail("message").options.format!.effectiveDefault, "json");
     assert.deepEqual(detail("sessions").sessionSources, ["pi"]);
     assert.deepEqual(detail("stage").sessionSources, ["pi", "claude", "codex"]);

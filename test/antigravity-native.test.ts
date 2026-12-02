@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import {
   discoverAntigravityDataRoots, enumerateAntigravitySessions, exportAntigravitySession, readAntigravitySession,
@@ -212,4 +214,158 @@ test("Antigravity search chunks stay generic if the native trajectory is unavail
     userBody: "Synthetic prompt fragment", agentBody: "Synthetic response fragment",
     nativeSource: { path: summaryPath, table: "conversations_fts", rowid: 2 },
   }]);
+});
+
+test("analysis discovers saved CLI and T3 profiles, with exact snapshot and native evidence references", sqliteOptions, async t => {
+  const home = await temporaryDirectory(t);
+  const cwd = join(home, "sample-project");
+  const cli = join(home, ".gemini", "antigravity-cli");
+  const acp = join(home, ".t3", "userdata", "providers", "antigravity", "synthetic profile", "antigravity-acp");
+  const logs = (root: string, id: string) => join(root, "brain", id, ".system_generated", "logs");
+  const workspace = JSON.stringify([`file://${cwd}`]);
+  await Promise.all([cwd, join(cli, "conversations"), logs(cli, id), logs(acp, otherId)].map(path => mkdir(path, { recursive: true })));
+
+  const databasePath = join(cli, "conversations", `${id}.db`);
+  const db = new sqlite!.DatabaseSync(databasePath);
+  t.after(() => db.close());
+  db.exec(`pragma journal_mode = wal; ${stepsSchema}; create table trajectory_metadata_blob (id text primary key, data blob)`);
+  db.prepare("insert into trajectory_metadata_blob values ('main',?)").run(Buffer.concat([timestamp(2), field(7, `file://${cwd}`)]));
+  const insert = db.prepare("insert into steps values (?,?,?,?,?,?)");
+  const tool = (callId: string) => Buffer.concat([field(1, callId), field(2, "read_file"), field(3, '{"Path":"sample.txt"}')]);
+  insert.run(0, 14, 3, 0, 0, step(14, 3, integer(3, 4), field(19, field(2, "Synthetic prompt café"))));
+  insert.run(1, 15, 3, 0, 0, step(15, 3, Buffer.alloc(0), field(20,
+    field(1, "Synthetic answer"), field(7, tool("returned")), field(7, tool("missing")))));
+  insert.run(2, 132, 3, 0, 0, step(132, 3, field(4, tool("returned")), field(140, field(2, field(1, "Synthetic result")))));
+  const writePlanner = (output: number) => writeFile(join(logs(cli, id), "transcript_full.jsonl"), JSON.stringify({
+    step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", source: "MODEL", content: "Synthetic answer",
+    model: "synthetic-model", output_tokens: output,
+    tool_calls: ["returned", "missing"].map(() => ({ name: "read_file", args: { Path: "sample.txt" } })),
+  }) + "\n");
+  await writePlanner(7);
+
+  const summary = new sqlite!.DatabaseSync(join(acp, "conversation_summaries.db"));
+  t.after(() => summary.close());
+  summary.exec(summarySchema);
+  const summarize = summary.prepare("insert into conversation_summaries values (?,?,?,?,?,?)");
+  summarize.run(otherId, "ACP sample", 1, "2027-02-01 00:00:00+00:00", workspace, null);
+  await writeFile(join(logs(acp, otherId), "transcript_full.jsonl"), JSON.stringify({
+    step_index: 0, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", content: "Synthetic ACP prompt",
+  }) + "\n");
+
+  const executable = resolve("bin/dvdst.mjs");
+  const run = (...args: string[]) => spawnSync(process.execPath, [executable, ...args], {
+    cwd, encoding: "utf8",
+    env: { ...process.env, HOME: home, CODEX_HOME: join(home, ".codex"),
+      DVDST_SOURCE: undefined, DVDST_SESSION_ROOT: undefined, PI_SESSION_FILE: undefined, DVDST_CACHE: "off" },
+  });
+  const runOk = (...args: string[]) => {
+    const process = run(...args);
+    assert.equal(process.status, 0, process.stderr);
+    return process.stdout;
+  };
+  const rows = (...args: string[]) => runOk(...args).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const scope = ["--source", "antigravity", "--project", "sample-project"];
+  const [cliRow, acpRow] = rows("overview", ...scope);
+  assert.deepEqual([cliRow.session, acpRow.session], [id, otherId]);
+  assert.equal(cliRow.coverage.transcriptSupplement.matchedAssistantSteps, 1);
+  assert.equal(cliRow.calls, 2);
+  assert.equal(acpRow.firstPrompt, "Synthetic ACP prompt");
+  assert.equal(rows("overview", "latest", ...scope)[0].session, otherId);
+  assert.deepEqual(rows("overview", ...scope, "--since", "2027-02-01").map(row => row.session), [otherId]);
+  assert.equal(rows("overview", acpRow.path, "--since", "2027-02-01")[0].session, otherId);
+  assert.equal(rows("overview", ...scope, "--last", "1")[0].session, otherId);
+  assert.deepEqual(rows("overview", "--source", "all", "--project", "sample-project").map(row => row.session), [id, otherId]);
+  assert.notEqual(run("overview", "latest").status, 0);
+
+  const [returned, missing] = rows("calls", id.slice(0, -1), ...scope);
+  assert.equal(returned.model, "synthetic-model");
+  assert.deepEqual(returned.nativeSource, { path: databasePath, table: "steps", rowid: 1, step: 1 });
+  assert.deepEqual(returned.resultNativeSource, { path: databasePath, table: "steps", rowid: 2, step: 2 });
+  assert.equal(missing.resultLine, null);
+  assert.equal(missing.isError, null);
+
+  const [page] = rows("search", cliRow.path, "--query", "Synthetic result", "--in", "all", "--page");
+  const hit = page.rows[0];
+  assert.equal(page.complete, true);
+  assert.equal(page.selectedSources, 1);
+  assert.equal(hit.path, cliRow.path);
+  assert.deepEqual(hit.sources[0].nativeSource, returned.resultNativeSource);
+  assert.equal(hit.ref, returned.ref);
+  const [detail] = rows("call", "--ref", hit.ref);
+  assert.equal(detail.path, cliRow.path);
+  assert.equal(detail.result.text, "Synthetic result");
+  assert.equal(rows("call", id, "--seq", "1", ...scope)[0].call.ref, hit.ref);
+  const exported = runOk("antigravity-import", "--session", id);
+  assert.equal(detail.fingerprint, createHash("sha256").update(exported).digest("hex"));
+  const { byteStart, byteEnd } = hit.sources[0];
+  assert.equal(JSON.parse(Buffer.from(exported).subarray(byteStart, byteEnd).toString("utf8")).id, "step:2");
+  const [result] = rows("message", "--ref", hit.messageRef, "--before", "0", "--after", "0");
+  assert.equal(result.messages[0].resultCallRef, hit.ref);
+  const [planner] = rows("message", "--ref", hit.ref, "--before", "0", "--after", "0");
+  assert.equal(planner.messages[0].sources[0].supplementalNativeSource.stepIndex, 1);
+  assert.equal(rows("message", id, "--seq", "2", ...scope)[0].anchorSeq, planner.anchorSeq);
+
+  const [inspection] = rows("files", cliRow.path, "--contract", "exploration", "--page");
+  assert.equal(inspection.complete, true);
+  assert.equal(inspection.rows[0].segment, cliRow.path);
+  assert.equal(inspection.rows[0].ref, hit.ref);
+
+  // Changed bytes outside the selected view have no effect on its references.
+  db.exec("create table unrelated (value text)");
+  assert.equal(rows("call", "--ref", hit.ref)[0].fingerprint, detail.fingerprint);
+  await writePlanner(8);
+  assert.match(run("call", "--ref", hit.ref).stderr, /Stale call reference/);
+  assert.match(run("message", "--ref", hit.messageRef).stderr, /Stale message reference/);
+  const [fresh] = rows("calls", cliRow.path, "--limit", "1");
+  db.exec("update steps set status = 7 where idx = 2");
+  assert.match(run("call", "--ref", fresh.ref).stderr, /Stale call reference/);
+
+  summarize.run(id, "Second profile with same ID", 0, "2027-01-01 00:00:00+00:00", workspace, null);
+  const ambiguous = run("overview", id, ...scope);
+  assert.equal(ambiguous.status, 1);
+  assert.match(ambiguous.stderr, /matches 2 sessions/);
+  assert.ok(ambiguous.stderr.includes(cliRow.path));
+  assert.equal(rows("overview", cliRow.path)[0].calls, 2);
+
+  const captureDir = join(cli, "dvdst");
+  await mkdir(captureDir);
+  const capture = join(captureDir, "capture.jsonl");
+  await writeFile(capture, exported);
+  assert.equal(rows("overview", capture, "--source", "pi")[0].path, capture);
+  assert.deepEqual(rows("overview", ...scope, "--root", captureDir).map(row => row.path), [capture]);
+});
+
+test("native discovery and read errors are visible in paged queries", sqliteOptions, async t => {
+  const home = await temporaryDirectory(t);
+  const root = join(home, ".gemini", "antigravity-cli");
+  await mkdir(join(root, "conversations"), { recursive: true });
+  await mkdir(join(root, "cache"));
+  const summary = new sqlite!.DatabaseSync(join(root, "conversation_summaries.db"));
+  summary.exec(summarySchema);
+  const insert = summary.prepare("insert into conversation_summaries values (?,?,?,?,?,?)");
+  for (const session of [id, otherId]) insert.run(session, "Synthetic", 0, "2027-01-01 00:00:00+00:00", '["file:///synthetic"]', null);
+  summary.close();
+  const broken = join(root, "conversations", `${id}.db`);
+  await writeFile(broken, "invalid SQLite");
+  const cache = join(root, "cache", "conversation_metadata.json");
+  await writeFile(cache, "invalid JSON");
+  const run = () => spawnSync(process.execPath, [resolve("bin/dvdst.mjs"), "messages", "--project", "synthetic", "--source", "antigravity", "--page"], {
+    encoding: "utf8", env: { ...process.env, HOME: home },
+  });
+  const partial = run();
+  assert.equal(partial.status, 1);
+  const firstPage = JSON.parse(partial.stdout);
+  assert.equal(firstPage.complete, false);
+  assert.equal(firstPage.selectedSources, 2);
+  assert.deepEqual(firstPage.discoveryIssues.map((issue: { path: string }) => issue.path), [cache]);
+  assert.ok(firstPage.failedSources.some((failure: { error: string }) => failure.error.includes(broken)));
+
+  await rm(cache);
+  const failedRead = run();
+  assert.equal(failedRead.status, 1);
+  const secondPage = JSON.parse(failedRead.stdout);
+  assert.equal(secondPage.complete, false);
+  assert.equal(secondPage.readSources, 1);
+  assert.equal(secondPage.failedSources.length, 1);
+  assert.equal(secondPage.discoveryIssues, undefined);
 });

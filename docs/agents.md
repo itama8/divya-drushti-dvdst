@@ -2,7 +2,7 @@
 
 Use DVDST to answer questions about coding-agent sessions with compact,
 structured evidence. The same row interface supports Pi, Claude Code, Codex,
-and imported Google Antigravity sessions.
+and saved or imported Google Antigravity sessions.
 The core runs locally without model calls or network requests.
 
 ## Setup and first query
@@ -60,7 +60,8 @@ dvdst overview --project my-project --source all --since 2026-10-01
 `latest`, `--last`, and `--since` default to Pi unless `--source` or
 `DVDST_SOURCE` selects another source. No-argument analysis uses
 `PI_SESSION_FILE` if set; it does not automatically identify a current Claude
-or Codex conversation. `latest` means newest matching start time, and can name
+or Codex conversation. `latest` uses the newest matching start time (falling back
+to the recorded update time for saved Antigravity history) and can name
 another concurrent agent. Inspect `overview.path`, `session`, and `firstPrompt`
 before relying on a discovered session. With no matching cwd, discovery falls
 back to every project of the selected source and says so on stderr
@@ -74,9 +75,10 @@ Default roots:
 - Claude Code: `~/.claude/projects/<encoded-project>/` (main transcripts).
 - Codex: `$CODEX_HOME/sessions`, default `~/.codex/sessions`, including date
   directories. Project selection uses recorded cwd.
-- Antigravity: imported JSONL in `~/.gemini/antigravity-cli/dvdst/`. Use
-  `dvdst antigravity-list` and `dvdst antigravity-import` to convert native
-  history or recorded CLI output and ACP traffic. See [Antigravity sessions](antigravity.md).
+- Antigravity: saved CLI history under `~/.gemini/antigravity-cli`, local T3
+  Code ACP profiles, and imported JSONL under `~/.gemini/antigravity-cli/dvdst/`.
+  Use the exact `antigravity-native:…` locator from `overview.path` to
+  distinguish saved sessions with matching IDs. See [Antigravity sessions](antigravity.md).
 
 A full session ID or unambiguous prefix can resolve across agents when no
 source/project/root constraint is supplied. `--root <directory>` selects a
@@ -86,8 +88,8 @@ The separate `sessions <directory>` command recognizes Pi filenames only.
 
 Source selection flags belong to analysis commands (`overview`, `turns`,
 `calls`, `context`, conversation queries, inspection with `--contract exploration`,
-and project extractors). For `handoff` and legacy inspection, pass the exact
-path returned by `overview`. Stored inspection instead requires
+and project extractors). For `handoff` and legacy inspection, pass a transcript
+file. Use `antigravity-import` to export a native session for those commands. Stored inspection instead requires
 `--store`/`--session`; it does not accept `--source`. For example, after verifying the overview:
 
 ```bash
@@ -160,8 +162,9 @@ dvdst call --ref '<ref copied from calls>' --limit 2000
 
 `call` defaults to 4096 Unicode characters per command/argument/result text
 field. Each slice reports `nextOffset`; continue with `--result-offset`,
-`--args-offset`, or `--command-offset`. References pin exact raw file contents:
-refresh `calls` after any file change, including appends. See
+`--args-offset`, or `--command-offset`. References pin exact raw file bytes
+or the snapshot built from saved Antigravity history. Refresh `calls` after a
+change to that snapshot. See
 [retrieval contracts](evidence-retrieval.md) and `dvdst schema call`.
 Offsets on row queries are ordinary pagination, not snapshot cursors.
 

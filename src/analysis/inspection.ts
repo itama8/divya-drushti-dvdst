@@ -1,5 +1,5 @@
 import { INSPECTION_CHOICES } from "./inspection-schema.js";
-import { resolve } from "node:path";
+import { segmentLocation } from "../sources/antigravity-locator.js";
 import { createHash } from "node:crypto";
 import { conversationFromSession, type EvidencePage } from "./conversation.js";
 import { integerOption, sliceText } from "./read-call.js";
@@ -51,7 +51,7 @@ export function queryInspection(session: SessionData, kind: InspectionKind, opti
   const limit = options.limit ?? 20;
   const textLimit = options.textLimit ?? 240;
   const conversation = conversationFromSession(session);
-  const identity = { session: session.session, source: session.source, segment: resolve(session.path), fingerprint: session.fingerprint };
+  const identity = { session: session.session, source: session.source, segment: segmentLocation(session.path), fingerprint: session.fingerprint };
   const callEntries = conversation.messages.flatMap(message => message.calls.map(call => ({ ...call, message })));
   const locate = (source: SourceReference, call?: Row, messageRef?: string) => ({
     ...identity, line: source.line, byteStart: source.byteStart, byteEnd: source.byteEnd,

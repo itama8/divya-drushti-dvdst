@@ -35,6 +35,7 @@ const selection = {
   since: s("Keep sessions started at/after a YYYY-MM-DD date or timestamp."),
   source: s("Source for discovery; exact transcript contents identify their source.", { choices: ["pi", "claude", "codex", "antigravity", "all"], defaultDescription: "DVDST_SOURCE, then pi. Exact files are autodetected." }),
 };
+const exactSelection = { source: selection.source, project: selection.project, root: selection.root };
 const rows = {
   fields: s("Comma-separated output field names; consult the output schema."),
   limit: s("Maximum output rows across selected files after filtering.", { valueType: "integer", minimum: 1 }),
@@ -46,7 +47,7 @@ const store = s("Evidence store directory.", { short: "s", defaultDescription: "
 const session = s("Exact session identity (store mode), not an analysis ID prefix.");
 const snapshot = s("Exact stored source snapshot SHA-256.");
 const role = s("Comma-separated user,assistant,toolResult,system,developer; or all.", { defaultDescription: "Message text: user,assistant. Command/result targets use assistant/toolResult unless explicitly filtered." });
-const ref = s("Opaque exact-file reference; any raw file append/change makes it stale.");
+const ref = s("Opaque exact-session reference; refresh after the raw file or saved Antigravity analysis snapshot changes.");
 const seq = s("1-based position within the selected segment.", { valueType: "integer", minimum: 1 });
 const textLimit = s("Characters per text field (Unicode code points), not a total JSON byte budget.", { valueType: "integer", minimum: 1, maximum: 65536 });
 const CLI_TEXT_PREFIX = s("Exploration command prefix in Unicode code points; expand with call --ref.", { valueType: "integer", minimum: 1, maximum: 4096, effectiveDefault: 240 });
@@ -70,7 +71,7 @@ export const CLI_OPTIONS = {
     config, "no-cache": b("Bypass cached derived rows.", { default: false }),
     clear: b("Delete the derived row cache; cache command only.", { default: false }), format: rowFormat, help,
   },
-  call: { id: s("Exact call ID; use seq if ambiguous."), seq, ref,
+  call: { ...exactSelection, id: s("Exact call ID; use seq if ambiguous."), seq, ref,
     limit: { ...textLimit, effectiveDefault: 4096 }, "args-offset": textOffset, "result-offset": textOffset, "command-offset": textOffset, help },
   conversation: {
     ...selection, role, kind: s("Comma-separated message kinds to keep: human,injected,skill-expansion,notification,agent,tool,unknown. Search filters by the enclosing message's kind; combines with --role.", { defaultDescription: "All kinds." }), query: s("Nonempty literal search string, not a user regex.", { minLength: 1 }),
@@ -80,7 +81,7 @@ export const CLI_OPTIONS = {
     full: b("Return complete message text (search: the whole matched text as the excerpt) with no character bound; mutually exclusive with --text-limit."),
     nonempty: b("messages only: skip messages with no visible text (thinking- or tool-call-only). seq still addresses the full canonical conversation, so seq gaps are expected; matched counts the remaining rows."),
     format: s("Output encoding. jsonl: one row per line. json: a bare JSON array of rows. --page always returns a JSON envelope object with rows under rows.", { choices: ["jsonl", "json", "tsv"], effectiveDefault: "jsonl" }),
-    page: b("Return one JSON envelope object {schemaVersion, rows, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources} instead of bare rows; implies JSON format."),
+    page: b("Return one JSON envelope object {schemaVersion, rows, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources, discoveryIssues?} instead of bare rows; implies JSON format."),
     ref, seq, before: s("Canonical messages before the anchor.", { valueType: "integer", minimum: 0, maximum: 10, effectiveDefault: 2 }),
     after: s("Canonical messages after the anchor.", { valueType: "integer", minimum: 0, maximum: 10, effectiveDefault: 2 }),
     "text-offset": textOffset, help,
@@ -126,7 +127,7 @@ export const CLI_OPTIONS = {
 } as const;
 
 export const CONVERSATION_ALLOWED = {
-  message: ["ref", "seq", "before", "after", "limit", "text-offset", "format", "help"],
+  message: ["source", "project", "root", "ref", "seq", "before", "after", "limit", "text-offset", "format", "help"],
   messages: ["source", "project", "root", "last", "since", "role", "kind", "nonempty", "limit", "offset", "text-limit", "full", "fields", "format", "page", "help"],
   search: ["source", "project", "root", "last", "since", "role", "kind", "limit", "offset", "text-limit", "full", "fields", "format", "page", "query", "in", "ignore-case", "help"],
 } as const;

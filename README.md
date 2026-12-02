@@ -7,7 +7,8 @@ Give your coding agent a way to look back at its work.
 DVDST is a tool for your agent. It helps the thing make sense of coding sessions from **Pi, Claude Code,
 and Codex**. It turns long session logs into focused answers about what the
 agent did, what commands returned, and where time and context went.
-It also reads saved and captured [Google Antigravity sessions](docs/antigravity.md).
+It also discovers saved [Google Antigravity sessions](docs/antigravity.md) from
+the CLI and local T3 Code ACP profiles with `--source antigravity`.
 
 With it, you can ask your agent to:
 
@@ -105,16 +106,16 @@ From another working directory, use `node /absolute/path/to/dvdst/bin/dvdst.mjs`
 with the same arguments. Optional: run `npm link` in this checkout to use `dvdst`.
 Analysis defaults to Pi. Choose `--source claude`, `--source codex`,
 `--source antigravity`, or `--source all` when discovering sessions. Prefer an exact transcript
-path when examining a particular running agent; `latest` can select another
+path or saved-session locator when examining a particular agent; `latest` can select another
 concurrent session.
 
 ## Source coverage
 
 | Workflow | Pi | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- | --- |
-| Session analysis: `overview`, `turns`, `calls`, `context` | Supported | Supported, with missing source fields | Supported, with source limits | Supported from imported evidence |
-| Conversation exploration: `messages`, `search`, `message` | Supported | Supported, with source-block provenance | Supported, with channels and segment limits | Supported from imported evidence |
-| Direct inspection and closeout: `files`, `commands`, `skills`, `trace`, `probe`, `handoff`, `handoff-devlog` | Supported | Supported through transcript conversion | Supported through rollout conversion | Supported from imported evidence |
+| Session analysis: `overview`, `turns`, `calls`, `context` | Supported | Supported, with missing source fields | Supported, with source limits | Saved history and JSONL captures |
+| Conversation exploration: `messages`, `search`, `message` | Supported | Supported, with source-block provenance | Supported, with channels and segment limits | Saved history and JSONL captures |
+| Direct inspection and closeout: `files`, `commands`, `skills`, `trace`, `probe`, `handoff`, `handoff-devlog` | Supported | Supported through transcript conversion | Supported through rollout conversion | Saved history with `--contract exploration`; imported JSONL for legacy inspection and handoff |
 | Session-based Git staging: `stage`, `session-stage --agent` | Supported from transcripts or the live stream | Supported | Supported for recorded patch formats | — |
 | Stored session pipeline: `ingest`, `normalize`, `artifacts`, `events` | Supported | Supported | Supported | Supported for imported JSONL |
 | Bundled live recorder and settled review frames | Pi extension | — | — | — |

@@ -2,7 +2,7 @@
 name: dvdst-session-analysis
 description: Use DVDST when looking back at Pi, Claude Code, Codex, or Antigravity sessions, for any purpose.
 metadata:
-  compatibility: Requires Node 22+ and a dvdst checkout with dependencies installed; reads Pi, Claude Code, Codex, and imported Antigravity files locally.
+  compatibility: Requires Node 22+ and a dvdst checkout with dependencies installed; reads Pi, Claude Code, Codex, and saved or imported Antigravity sessions locally.
 ---
 
 # dvdst session analysis
@@ -68,16 +68,18 @@ Prefer an exact path for a particular session. `--project <name>` constrains
 project discovery; `--root <dir>` selects a flat transcript directory.
 
 `--source` also works for `files`, `commands`, and `skills` with
-`--contract exploration`. Legacy inspection and `handoff` take the exact path
-returned by `overview`. Stored inspection requires `--store`/`--session` (optional
+`--contract exploration`. Legacy inspection and `handoff` take a transcript
+file. Export saved Antigravity history for those commands. Stored inspection requires `--store`/`--session` (optional
 `--snapshot`) and rejects transcript selectors/discovery flags. The
 standalone `sessions` filename discovery command remains Pi-only.
 
-For Antigravity, use `dvdst antigravity-list --project <name>` for local saved
-history. Run `dvdst antigravity-import --session <id> --out <file>` or
-`dvdst antigravity-import --input <captured-stream> --out <file>` before
-querying. `--source antigravity` discovers imported files under
-`~/.gemini/antigravity-cli/dvdst/`. The import header describes source coverage.
+`--source antigravity` discovers saved CLI and local T3 Code ACP histories as
+well as captures under `~/.gemini/antigravity-cli/dvdst/`. Use
+`dvdst overview --source antigravity --project <name>`, then query the ID
+or copy the exact `antigravity-native:…` locator from `overview.path`.
+Prefer the locator if profiles or captures share an ID. Inspect
+`overview.coverage` for evidence limits. Use `antigravity-import` to
+export saved history or to convert a recorded stream.
 
 ## 3. Ask the question
 
@@ -107,6 +109,7 @@ commands, results, or all. Explicit roles filter every target.
 Know the shape you asked for: JSONL rows by default, a bare JSON array with
 `--format json`, and with `--page` one envelope object
 `{schemaVersion, rows, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources}`.
+Native inventory errors appear in `discoveryIssues` when a page is available.
 Partial queries still exit nonzero. Row offsets are not snapshot cursors; an
 `--offset` past the matching rows returns no data and a stderr notice.
 
@@ -118,7 +121,7 @@ including tools), with 2000 characters per message. Continue the anchor with
 `--text-offset`, or use `beforeRef`/`afterRef` for more neighbors. `--limit` on
 this reader bounds characters per message. Tool links lead to `call`;
 `message --ref` also accepts call refs to show requesting context. Message
-refs require unchanged raw file contents. Use `schema messages`, `schema search`,
+refs require unchanged raw file bytes or an unchanged native analysis snapshot. Use `schema messages`, `schema search`,
 and `schema message` for fields.
 
 Start with `overview` to find the sessions that matter, then open `calls` or

@@ -1,3 +1,4 @@
+import type { AntigravityNativeIssue } from "../sources/antigravity-native.js";
 import { emitQuery, queryFields, queryFormat } from "./query-output.js";
 import { CLI_OPTIONS, parserOptions, CONVERSATION_ALLOWED } from "./command-options.js";
 import { parseArgs } from "node:util";
@@ -21,7 +22,7 @@ function help() {
   console.error("       --nonempty (messages) skips thinking-only and tool-call-only messages; seq keeps the full canonical numbering.");
   console.error("       --kind keeps human,injected,skill-expansion,notification,agent,tool,unknown messages (search: by enclosing message).");
   console.error("       --full returns complete text (totalChars, truncated: false) instead of a --text-limit prefix (1-4096).");
-  console.error("       dvdst message <session> --seq <n> [--before <n>] [--after <n>] [--limit chars] [--text-offset <n>]");
+  console.error("       dvdst message <session> --seq <n> [--source <agent>] [--project <name>] [--before <n>] [--after <n>] [--limit chars] [--text-offset <n>]");
   console.error("       dvdst message --ref <messageRef> [--before <n>] [--after <n>] [--limit chars] [--text-offset <n>]");
   console.error("       message returns one JSON object {schemaVersion, source, session, path, fingerprint, anchorSeq, messages, beforeRef, afterRef};");
   console.error("       the anchor and neighbors are messages rows under messages (anchor: seq === anchorSeq). Run dvdst schema message.");
@@ -42,6 +43,11 @@ async function main() {
     if (positionals.length > 1) throw new Error("Expected at most one session. Run dvdst message --help.");
     if (values.format !== undefined && values.format !== "json") throw new Error("message supports --format json only.");
     const result = await readMessage({
+      ...(values.source !== undefined || values.project !== undefined || values.root !== undefined ? { selection: {
+        ...(values.source === undefined ? {} : { source: values.source as SourceSelection }),
+        ...(values.project === undefined ? {} : { project: values.project }),
+        ...(values.root === undefined ? {} : { root: values.root }),
+      } } : {}),
       ...(positionals[0] === undefined ? {} : { session: positionals[0] }),
       ...(values.ref === undefined ? {} : { ref: values.ref }),
       ...(values.seq === undefined ? {} : { seq: integerOption(values.seq, "--seq", 1)! }),
@@ -68,14 +74,15 @@ async function main() {
   const format = queryFormat(values.format, values.page ?? false);
   const schema = command === "messages" ? MESSAGES_SCHEMA : SEARCH_SCHEMA;
   const fields = queryFields(schema, values.fields);
-  const paths = await resolveSessions({ specs: positionals,
+  const discoveryIssues: AntigravityNativeIssue[] = [];
+  const paths = await resolveSessions({ nativeAntigravity: true, onDiscoveryIssue: issue => discoveryIssues.push(issue), specs: positionals,
     ...(values.source === undefined ? {} : { source: values.source as SourceSelection }),
     ...(values.project === undefined ? {} : { project: values.project }),
     ...(values.root === undefined ? {} : { root: values.root }),
     ...(values.last === undefined ? {} : { last: integerOption(values.last, "--last", 1)! }),
     ...(values.since === undefined ? {} : { since: values.since }),
   });
-  await emitQuery({ paths, fields, format, page: values.page ?? false, offset, limit,
+  await emitQuery({ paths, discoveryIssues, fields, format, page: values.page ?? false, offset, limit,
     read: async (path, offset, limit) => {
       const conversation = await loadConversation(path);
       const options = { offset, limit, textLimit, full, nonempty: values.nonempty ?? false, ...(roles === undefined ? {} : { roles }), ...(kinds === undefined ? {} : { kinds }) };
