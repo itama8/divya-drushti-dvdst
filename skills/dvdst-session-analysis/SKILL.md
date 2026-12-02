@@ -1,14 +1,14 @@
 ---
 name: dvdst-session-analysis
-description: Use DVDST when looking back at Pi, Claude Code, or Codex sessions, for any purpose.
+description: Use DVDST when looking back at Pi, Claude Code, Codex, or Antigravity sessions, for any purpose.
 metadata:
-  compatibility: Requires Node 22+ and a dvdst checkout with dependencies installed; reads Pi, Claude Code, and Codex files locally.
+  compatibility: Requires Node 22+ and a dvdst checkout with dependencies installed; reads Pi, Claude Code, Codex, and imported Antigravity files locally.
 ---
 
 # dvdst session analysis
 
 dvdst turns session files into rows: one JSON object per line, the same shape
-for every session and all three agents. Start with focused rows before reading
+for sessions across supported agents. Start with focused rows before reading
 raw transcripts. Inspect raw source only when a claim needs verification or an
 unsupported format cannot answer the question. `jq` is optional for filtering.
 
@@ -51,13 +51,14 @@ dvdst calls /path/to/session.jsonl             # a file
 dvdst overview --last 50                       # the newest 50
 dvdst overview --project omakase-v2 --since 2026-10-01
 dvdst overview --project omakase-v2 --source claude
+dvdst overview --project omakase-v2 --source antigravity
 dvdst overview --project omakase-v2 --source all
 dvdst calls latest --source codex --errors
 ```
 
 With no session, the commands read `$PI_SESSION_FILE`, which is the current
 session inside Pi. `latest`, `--last`, and `--since` select Pi sessions unless
-you pass `--source claude`, `--source codex`, or `--source all`. `DVDST_SOURCE`
+you pass `--source claude`, `--source codex`, `--source antigravity`, or `--source all`. `DVDST_SOURCE`
 sets that default. Verify `overview.path`, `session`, and `firstPrompt` before
 using a discovered transcript: `latest` can refer to another concurrent agent,
 and discovery falls back to every project when the current cwd has none. It
@@ -71,6 +72,12 @@ project discovery; `--root <dir>` selects a flat transcript directory.
 returned by `overview`. Stored inspection requires `--store`/`--session` (optional
 `--snapshot`) and rejects transcript selectors/discovery flags. The
 standalone `sessions` filename discovery command remains Pi-only.
+
+For Antigravity, use `dvdst antigravity-list --project <name>` for local saved
+history. Run `dvdst antigravity-import --session <id> --out <file>` or
+`dvdst antigravity-import --input <captured-stream> --out <file>` before
+querying. `--source antigravity` discovers imported files under
+`~/.gemini/antigravity-cli/dvdst/`. The import header describes source coverage.
 
 ## 3. Ask the question
 

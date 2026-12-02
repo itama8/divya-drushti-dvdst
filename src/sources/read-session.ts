@@ -1,6 +1,7 @@
 import { isObject, readJsonlSnapshot, type SourceRecord } from "../pi/read-jsonl.js";
 import { claudeToCanonical, isClaudeEntry } from "./claude.js";
 import { codexToCanonical } from "./codex.js";
+import { normalizeAntigravityToolRecord } from "./antigravity-tools.js";
 
 export const SESSION_SOURCES = ["pi", "claude", "codex", "antigravity"] as const;
 export type SessionSource = typeof SESSION_SOURCES[number];
@@ -11,14 +12,16 @@ export interface AntigravityHeader extends Record<string, unknown> {
   id: string;
   cwd?: string;
   timestamp?: string;
+  workspacePaths?: string[];
 }
 
 export function antigravityCaptureMetadata(header: Record<string, unknown>): Record<string, unknown> {
-  const { capture, coverage, nativeSource } = header;
+  const { capture, coverage, nativeSource, workspacePaths } = header;
   return {
     ...(capture === undefined ? {} : { capture }),
     ...(coverage === undefined ? {} : { coverage }),
     ...(nativeSource === undefined ? {} : { nativeSource }),
+    ...(workspacePaths === undefined ? {} : { workspacePaths }),
   };
 }
 
@@ -31,6 +34,10 @@ export function validateAntigravityHeader(value: Record<string, unknown>, line: 
   if (value.version !== 1) throw new Error(`${prefix} must use version 1`);
   if (typeof value.id !== "string" || value.id.trim() === "") throw new Error(`${prefix} must have a session id`);
   if (value.cwd !== undefined && (typeof value.cwd !== "string" || value.cwd.trim() === "")) throw new Error(`${prefix} must have a nonempty cwd when supplied`);
+  if (value.workspacePaths !== undefined && (!Array.isArray(value.workspacePaths) ||
+    !value.workspacePaths.every(path => typeof path === "string" && path.trim() !== ""))) {
+    throw new Error(`${prefix} must have an array of nonempty workspace paths when supplied`);
+  }
   if (value.timestamp !== undefined && (typeof value.timestamp !== "string" || Number.isNaN(Date.parse(value.timestamp)))) throw new Error(`${prefix} must have a valid timestamp when supplied`);
   return value as AntigravityHeader;
 }
@@ -81,5 +88,5 @@ export function canonicalRecords(records: SourceRecord[], source = detectSource(
       throw new Error(`Expected an Antigravity message or event on line ${source.line}`);
     }
   }
-  return [{ ...first, value: { ...header, type: "session", source: "antigravity" } }, ...entries];
+  return [{ ...first, value: { ...header, type: "session", source: "antigravity" } }, ...entries.map(normalizeAntigravityToolRecord)];
 }

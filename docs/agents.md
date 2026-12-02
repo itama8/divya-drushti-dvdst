@@ -1,7 +1,8 @@
 # Agent guide
 
 Use DVDST to answer questions about coding-agent sessions with compact,
-structured evidence. The same row interface supports Pi, Claude Code, and Codex.
+structured evidence. The same row interface supports Pi, Claude Code, Codex,
+and imported Google Antigravity sessions.
 The core runs locally without model calls or network requests.
 
 ## Setup and first query
@@ -51,6 +52,7 @@ For discovery, run these from the project being investigated, or add
 dvdst overview latest --source pi
 dvdst overview latest --source claude
 dvdst overview latest --source codex
+dvdst overview latest --source antigravity
 dvdst overview --source all --last 10
 dvdst overview --project my-project --source all --since 2026-10-01
 ```
@@ -72,6 +74,9 @@ Default roots:
 - Claude Code: `~/.claude/projects/<encoded-project>/` (main transcripts).
 - Codex: `$CODEX_HOME/sessions`, default `~/.codex/sessions`, including date
   directories. Project selection uses recorded cwd.
+- Antigravity: imported JSONL in `~/.gemini/antigravity-cli/dvdst/`. Use
+  `dvdst antigravity-list` and `dvdst antigravity-import` to convert native
+  history or recorded CLI output and ACP traffic. See [Antigravity sessions](antigravity.md).
 
 A full session ID or unambiguous prefix can resolve across agents when no
 source/project/root constraint is supplied. `--root <directory>` selects a

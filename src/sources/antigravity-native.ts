@@ -309,7 +309,10 @@ function buildTrajectory(rows: LocatedStep[], coverage: AntigravityNativeCoverag
       }
       if (content.length > 0) {
         coverage.assistantMessages++;
-        records.push({ ...entry, type: "message", id, message: { role: "assistant", content } });
+        records.push({
+          ...entry, type: "message", id, ...(step.completedAt ? { nativeCompletedAt: step.completedAt } : {}),
+          message: { role: "assistant", content },
+        });
         continue;
       }
     }
@@ -317,11 +320,14 @@ function buildTrajectory(rows: LocatedStep[], coverage: AntigravityNativeCoverag
       && !joinedResults.has(step.call.id) && step.text !== undefined && step.resultState !== undefined) {
       joinedResults.add(step.call.id);
       coverage.toolResults++;
+      const durationSeconds = step.createdAt !== undefined && step.completedAt !== undefined
+        ? (Date.parse(step.completedAt) - Date.parse(step.createdAt)) / 1000 : undefined;
       records.push({
-        ...entry, ...(step.completedAt ? { timestamp: step.completedAt } : {}), type: "message", id, nativeStepStatus: status,
+        ...entry, ...(step.completedAt ? { timestamp: step.completedAt, nativeCompletedAt: step.completedAt } : {}), type: "message", id, nativeStepStatus: status,
         message: {
           role: "toolResult", toolCallId: step.call.id, toolName: step.call.name,
           ...(step.resultState === "error" ? { isError: true } : {}),
+          ...(durationSeconds !== undefined && durationSeconds >= 0 ? { details: { durationSeconds } } : {}),
           content: [{ type: "text", text: step.text }],
         },
       });
@@ -355,7 +361,7 @@ export async function readAntigravitySession(homeOrDataRoot: string, id: string)
   const coverage: AntigravityNativeCoverage = {
     kind: "metadata-only", expectedSteps: session.stepCount ?? null, trajectorySteps: null,
     userMessages: 0, assistantMessages: 0, toolCalls: 0, toolResults: 0, genericSteps: 0, searchChunks: 0,
-    caveats: ["Coverage is limited to saved SQLite evidence. Model usage and cost are omitted.",
+    caveats: ["Saved SQLite steps omit model usage and cost.",
       "A saved DONE tool result alone does not establish tool success."],
     issues: [...issues],
   };

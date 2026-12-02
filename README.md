@@ -7,6 +7,7 @@ Give your coding agent a way to look back at its work.
 DVDST is a tool for your agent. It helps the thing make sense of coding sessions from **Pi, Claude Code,
 and Codex**. It turns long session logs into focused answers about what the
 agent did, what commands returned, and where time and context went.
+It also reads saved and captured [Google Antigravity sessions](docs/antigravity.md).
 
 With it, you can ask your agent to:
 
@@ -77,7 +78,7 @@ Read [the agent guide](docs/agents.md) for session selection, command recipes,
 JSON output, troubleshooting, and evidence limits. Agents opening this checkout
 can start with [AGENTS.md](AGENTS.md). The reusable
 [session-analysis skill](skills/dvdst-session-analysis/SKILL.md) works across
-all three agents.
+the supported sources.
 
 Node 22 or newer is required. For a fresh checkout:
 
@@ -102,25 +103,21 @@ node bin/dvdst.mjs handoff /absolute/path/to/session.jsonl --format json
 Replace `my-project` and the session path with the target project and transcript.
 From another working directory, use `node /absolute/path/to/dvdst/bin/dvdst.mjs`
 with the same arguments. Optional: run `npm link` in this checkout to use `dvdst`.
-Analysis defaults to Pi; choose `--source claude`, `--source codex`, or
-`--source all` explicitly when discovering sessions. Prefer an exact transcript
+Analysis defaults to Pi. Choose `--source claude`, `--source codex`,
+`--source antigravity`, or `--source all` when discovering sessions. Prefer an exact transcript
 path when examining a particular running agent; `latest` can select another
 concurrent session.
 
 ## Source coverage
 
-All three agents support analysis, inspection, handoffs, stored evidence, and
-supported session edits. Live recording and settled review frames currently
-come from the Pi extension:
-
-| Workflow | Pi | Claude Code | Codex |
-| --- | --- | --- | --- |
-| Session analysis: `overview`, `turns`, `calls`, `context` | Supported | Supported, with missing source fields | Supported, with source limits |
-| Conversation exploration: `messages`, `search`, `message` | Supported | Supported, with source-block provenance | Supported, with channels and segment limits |
-| Direct inspection and closeout: `files`, `commands`, `skills`, `trace`, `probe`, `handoff`, `handoff-devlog` | Supported | Supported through transcript conversion | Supported through rollout conversion |
-| Session-based Git staging: `stage`, `session-stage --agent` | Supported from transcripts or the live stream | Supported | Supported for recorded patch formats |
-| Stored session pipeline: `ingest`, `normalize`, `artifacts`, `events` | Supported | Supported | Supported |
-| Bundled live recorder and settled review frames | Pi extension | No bundled adapter | No bundled adapter |
+| Workflow | Pi | Claude Code | Codex | Antigravity |
+| --- | --- | --- | --- | --- |
+| Session analysis: `overview`, `turns`, `calls`, `context` | Supported | Supported, with missing source fields | Supported, with source limits | Supported from imported evidence |
+| Conversation exploration: `messages`, `search`, `message` | Supported | Supported, with source-block provenance | Supported, with channels and segment limits | Supported from imported evidence |
+| Direct inspection and closeout: `files`, `commands`, `skills`, `trace`, `probe`, `handoff`, `handoff-devlog` | Supported | Supported through transcript conversion | Supported through rollout conversion | Supported from imported evidence |
+| Session-based Git staging: `stage`, `session-stage --agent` | Supported from transcripts or the live stream | Supported | Supported for recorded patch formats | — |
+| Stored session pipeline: `ingest`, `normalize`, `artifacts`, `events` | Supported | Supported | Supported | Supported for imported JSONL |
+| Bundled live recorder and settled review frames | Pi extension | — | — | — |
 
 Claude Code does not record every Pi field. Per-request cost and model
 generation timing remain null; `overview.cost` is Claude Code's own recorded

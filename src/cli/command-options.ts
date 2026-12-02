@@ -53,6 +53,15 @@ const CLI_TEXT_PREFIX = s("Exploration command prefix in Unicode code points; ex
 const textOffset = s("Zero-based Unicode code-point offset.", { valueType: "integer", minimum: 0, effectiveDefault: 0 });
 
 export const CLI_OPTIONS = {
+  antigravity: {
+    "data-root": s("Explicit Antigravity data directory for saved sessions."),
+    project: selection.project,
+    session: s("Saved conversation ID or unique prefix; with --input, selects an exact capture session ID."),
+    input: s("Recorded CLI or ACP stream, - for stdin, or generated transcript file/directory with --format transcript."),
+    format: s("Input format. Saved sessions default to SQLite with matching generated transcript metadata and a transcript fallback. Stream input defaults to auto-detection.", { choices: ["transcript", "sqlite", "stream-json", "acp"] }),
+    out: s("Create a private output JSONL file. Defaults to stdout."),
+    help,
+  },
   analysis: {
     ...selection, tool: s("Exact normalized tool name; calls only."), family: s("Cross-agent tool family; calls only. Matches calls.family.", { choices: ["shell", "poll", "read", "edit", "write", "search", "web", "other"] }), id: s("Exact call ID; calls only."), seq,
     class: s("Command classification; calls only."), ...rows,

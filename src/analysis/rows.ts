@@ -72,6 +72,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       { name: "capture", type: "any", description: "Producer metadata from an Antigravity capture header, when supplied.", optional: true },
       { name: "coverage", type: "any", description: "Evidence coverage and caveats reported by an Antigravity capture producer, when supplied.", optional: true },
       { name: "nativeSource", type: "any", description: "Native input location reported by an Antigravity capture producer, when supplied.", optional: true },
+      { name: "workspacePaths", type: "string[]", description: "Recorded local workspace paths, when the Antigravity producer supplies them.", optional: true },
     ],
   },
   turns: {
@@ -84,6 +85,7 @@ export const STREAMS: Record<StreamName, StreamSpec> = {
       field("startedAt", "string|null", "When the agent started the request. Null for Claude Code and Codex, which do not record it."),
       field("endedAt", "string|null", "When the finished message was appended. For Claude Code, when its last block arrived."),
       field("generationMs", "number|null", "endedAt minus startedAt."),
+      { name: "stepTimestamp", type: "string", description: "Recorded Antigravity saved planner step creation time, when known.", optional: true },
       field("model", "string|null", "Model id."),
       field("provider", "string|null", "Provider id."),
       field("stopReason", "string|null", "Why the model stopped, for example toolUse or stop."),
@@ -263,6 +265,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
     if (entry.type === "compaction") compactions += 1;
     const message = entry.message;
     if (!isObject(message)) continue;
+    const savedStep = captureMetadata?.capture === "native-brain" || captureMetadata?.capture === "antigravity-sqlite";
 
     if (message.role === "user") {
       userTurn += 1;
@@ -282,6 +285,7 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
     }
 
     if (message.role === "assistant") {
+      const responseEnd = savedStep ? isoTimestamp(entry.nativeCompletedAt) : entryTime;
       const turn = turns.length + 1;
       const content = blocks(message.content);
       const usage = isObject(message.usage) ? message.usage : {};
@@ -297,8 +301,9 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
         line,
         userTurn,
         startedAt: requestedAt,
-        endedAt: entryTime,
-        generationMs: elapsed(requestedAt, entryTime),
+        endedAt: responseEnd,
+        generationMs: elapsed(requestedAt, responseEnd),
+        ...(savedStep && entryTime !== null ? { stepTimestamp: entryTime } : {}),
         model,
         provider: stringOrNull(message.provider),
         stopReason: stringOrNull(message.stopReason),
@@ -375,15 +380,15 @@ export function deriveRows(records: SourceRecord[], sourcePath: string, options:
       const text = textOf(message.content);
       const hasText = source !== "antigravity" || typeof message.content === "string"
         || blocks(message.content).some(block => block.type === "text" && typeof block.text === "string");
-      const finishedAt = isoTimestamp(message.timestamp) ?? entryTime;
+      const finishedAt = isoTimestamp(message.timestamp) ?? (savedStep ? isoTimestamp(entry.nativeCompletedAt) : entryTime);
       const exit = source === "antigravity" ? null : EXIT_CODE.exec(text);
       const details = isObject(message.details) ? message.details : {};
       const recordedDurationMs = source === "antigravity" && typeof details.durationSeconds === "number"
         ? numberOrNull(details.durationSeconds * 1000) : null;
       call.resultLine = line;
       call.endedAt = finishedAt;
-      call.durationMs = elapsed(call.startedAt as string | null, finishedAt)
-        ?? (recordedDurationMs !== null && recordedDurationMs >= 0 ? recordedDurationMs : null);
+      call.durationMs = recordedDurationMs !== null && recordedDurationMs >= 0 ? recordedDurationMs
+        : savedStep ? null : elapsed(call.startedAt as string | null, finishedAt);
       call.isError = toolResultError(message, source);
       call.exitCode = numberOrNull(details.exitCode) ?? (exit === null ? null : Number(exit[1] ?? exit[2]));
       call.resultBytes = hasText ? bytes(text) : null;

@@ -11,6 +11,8 @@ export interface AntigravityBrainMetadata {
   id?: string;
   cwd?: string;
   timestamp?: string;
+  workspacePaths?: string[];
+  logsDir?: string;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -220,13 +222,13 @@ export function antigravityBrainToJsonl(
 
   const header = {
     type: "antigravity_session", version: 1,
-    id: metadata.id, cwd: metadata.cwd, timestamp: metadata.timestamp,
+    id: metadata.id, cwd: metadata.cwd, timestamp: metadata.timestamp, workspacePaths: metadata.workspacePaths,
     capture: "native-brain",
     coverage: {
       complete: steps.size > 0 && malformedRows + conflictingRows + chunkGaps + missingSteps + truncatedRows === 0,
       nativeRows: steps.size, malformedRows, unsupportedRows, truncatedRows, conflictingRows, chunkGaps, missingSteps,
     },
-    nativeSource: { format: "generated-jsonl", files: inputs.map(input => input.file).sort() },
+    nativeSource: { format: "generated-jsonl", logsDir: metadata.logsDir, files: inputs.map(input => input.file).sort() },
   };
   return [header, ...rows].map(row => JSON.stringify(row)).join("\n") + "\n";
 }
@@ -238,5 +240,5 @@ export async function hasAntigravityBrain(logsDir: string): Promise<boolean> {
 export async function loadAntigravityBrain(
   logsDir: string, metadata?: AntigravityBrainMetadata,
 ): Promise<string> {
-  return antigravityBrainToJsonl(await readAntigravityBrainFiles(logsDir), metadata);
+  return antigravityBrainToJsonl(await readAntigravityBrainFiles(logsDir), { ...metadata, logsDir });
 }

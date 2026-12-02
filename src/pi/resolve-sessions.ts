@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, normalize, resolve, sep } from "node:path";
 import { isObject } from "./read-jsonl.js";
 import { isAntigravityHeader, SESSION_SOURCES, type SessionSource } from "../sources/read-session.js";
 import { sessionIdFromFilename } from "./sessions.js";
@@ -53,6 +53,7 @@ interface Candidate {
   startedAt: string | null;
   antigravity?: true;
   cwd?: string;
+  workspacePaths?: string[];
 }
 
 interface SourceLayout {
@@ -168,6 +169,7 @@ async function antigravityCandidate(path: string): Promise<Candidate | undefined
     path, filename: basename(path), antigravity: true, id: typeof first.id === "string" ? first.id : undefined,
     startedAt: Number.isNaN(timestamp) ? null : new Date(timestamp).toISOString(),
     ...(typeof first.cwd === "string" ? { cwd: first.cwd } : {}),
+    ...(Array.isArray(first.workspacePaths) ? { workspacePaths: first.workspacePaths.filter((path): path is string => typeof path === "string") } : {}),
   };
 }
 
@@ -198,12 +200,20 @@ function byStart(left: Candidate, right: Candidate): number {
   return a < b ? -1 : a > b ? 1 : left.path.localeCompare(right.path);
 }
 
+export function antigravityMatchesProject(path: string | undefined, project: string): boolean {
+  if (!path || !project) return false;
+  const wanted = normalize(project).replace(/[\\/]+$/, "");
+  const workspace = normalize(path).replace(/[\\/]+$/, "");
+  return workspace === wanted || workspace.startsWith(`${wanted}${sep}`) ||
+    workspace.endsWith(`${sep}${wanted}`) || workspace.split(sep).includes(wanted);
+}
+
 function readFlatCandidate(source: SourceSelection, project?: string): CandidateReader {
   return async path => {
     const capture = await antigravityCandidate(path);
     if (capture === undefined) return source === "antigravity" ? undefined : legacyCandidate(path);
     if (source !== "antigravity" && source !== "all") return undefined;
-    if (project !== undefined && capture.cwd !== project && !capture.cwd?.endsWith(`/${project}`)) return undefined;
+    if (project !== undefined && ![capture.cwd, ...capture.workspacePaths ?? []].some(path => antigravityMatchesProject(path, project))) return undefined;
     return capture;
   };
 }
@@ -279,7 +289,7 @@ async function sessionRoots(options: ResolveSessionsOptions, home: string, sourc
     const directory = join(layout.base(home), layout.directoryFor(cwd));
     if (await isDirectory(directory)) forCwd.push(directory);
   }
-  const localCaptures = captures.filter(entry => entry.cwd === resolve(cwd));
+  const localCaptures = captures.filter(entry => [entry.cwd, ...entry.workspacePaths ?? []].includes(resolve(cwd)));
   if (forCwd.length > 0 || codex.length > 0 || localCaptures.length > 0) {
     return { directories: [...forCwd, ...codex], captures: localCaptures, ...(findCaptures ? { widen: async () => captures } : {}) };
   }

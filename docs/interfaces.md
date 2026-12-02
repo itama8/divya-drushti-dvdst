@@ -6,7 +6,7 @@ that repository. Installing dvdst alone does not install those adapters.
 
 ## Session analysis
 
-Pi, Claude Code, and Codex transcripts feed a common row interface:
+Pi, Claude Code, Codex, and imported Antigravity transcripts feed a common row interface:
 
 - `overview`: session totals, models, tokens, recorded cost, and tool use
 - `turns`: model requests, tokens, context use, and recorded timing
@@ -32,7 +32,8 @@ dvdst schema calls
 
 Rows support JSONL, JSON, and TSV. `--full` includes arguments and result text.
 Session selection accepts files, IDs, prefixes, and `latest`, with project,
-root, time, and count filters. `--source all` means Pi, Claude Code, and Codex.
+root, time, and count filters. `--source all` includes Pi, Claude Code, Codex,
+and imported Antigravity sessions.
 The default source for recent-session selection is Pi.
 
 Built-in streams also accept `--fields`, `--limit`, and `--offset`; `calls`
@@ -86,10 +87,16 @@ Analysis and ingestion read the supplied file segment only. They do not join
 paginated history or reconstruct fork ancestry; staging retains its stricter
 verified pagination loader.
 
+Antigravity has a separate native inventory and import step.
+`antigravity-list` discovers local profiles and saved conversation IDs.
+`antigravity-import` converts a saved conversation or captured stream into
+versioned JSONL. The JSONL supports the common query and evidence store
+interfaces. See [Antigravity sessions](antigravity.md) for source-specific limits.
+
 ## Inspection and handoff
 
 `files`, `commands`, `skills`, `trace`, `probe`, `handoff`, and `handoff-devlog`
-read Pi, Claude Code, or Codex session evidence. They expose file operations, command
+read Pi, Claude Code, Codex, and imported Antigravity evidence. They expose file operations, command
 outcomes, skill loads and attribution, provenance, goals, recorded commits,
 and compact closeout summaries or devlog drafts. Skill attribution is an
 evidence-based association and does not prove model adherence.
