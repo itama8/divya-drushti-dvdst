@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 
 export interface SourceReference {
   entryId?: string;
+  nativeSource?: unknown;
+  supplementalNativeSource?: unknown;
   line: number;
   byteStart: number;
   byteEnd: number;
@@ -46,14 +48,17 @@ export async function readJsonl(path: string): Promise<SourceRecord[]> {
 
 /** Fingerprint exactly the bytes used for parsing, including whitespace. */
 export async function readJsonlSnapshot(path: string): Promise<{ records: SourceRecord[]; fingerprint: string }> {
+  return parseJsonlSnapshot(createReadStream(path));
+}
+
+export async function parseJsonlSnapshot(chunks: Iterable<Buffer> | AsyncIterable<Buffer>): Promise<{ records: SourceRecord[]; fingerprint: string }> {
   const records: SourceRecord[] = [];
   const hash = createHash("sha256");
-  let pending = Buffer.alloc(0);
+  let pending: Buffer = Buffer.alloc(0);
   let pendingStart = 0;
   let line = 1;
 
-  for await (const rawChunk of createReadStream(path)) {
-    const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+  for await (const chunk of chunks) {
     hash.update(chunk);
     const combined = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
     let lineStart = 0;

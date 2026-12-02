@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import type { AntigravityNativeIssue } from "../sources/antigravity-native.js";
 import { CLI_OPTIONS, parserOptions } from "./command-options.js";
 import { parseArgs } from "node:util";
 import { extractorDirectories, findExtractor, listExtractorFiles, loadExtractorFile, type LoadedExtractor } from "../analysis/extractors.js";
@@ -19,7 +20,7 @@ const STREAM_NAMES = Object.keys(STREAMS) as StreamName[];
 const FULL_ONLY = ["args", "resultText", "text"];
 
 function usage(status = 2): never {
-  console.error("Usage: dvdst <overview|turns|calls|context> [session...] [--last <n>] [--since <date>] [--root <dir>] [--project <name>] [--source pi|claude|codex|all]");
+  console.error("Usage: dvdst <overview|turns|calls|context> [session...] [--last <n>] [--since <date>] [--root <dir>] [--project <name>] [--source pi|claude|codex|antigravity|all]");
   console.error("                                                  [--tool <name>] [--family <family>] [--errors] [--full] [--config <file>] [--no-cache] [--format jsonl|json|tsv]");
   console.error("       calls also accepts --id <callId>, --seq <n>, --class <name>.");
   console.error("       Built-in streams accept --fields <comma-separated names>, --limit <rows>, --offset <rows> (after filtering, across sessions).");
@@ -32,7 +33,7 @@ function usage(status = 2): never {
   console.error('A session is a file, a directory, a session id or id prefix, a filename timestamp prefix, or "latest".');
   console.error("With no session, --last and --since select from the Pi session directory of the working directory,");
   console.error("and PI_SESSION_FILE names the current session. Rows go to stdout as JSONL; diagnostics go to stderr.");
-  console.error("Pi, Claude Code, and Codex sessions are read. latest, --last, and --since select Pi sessions unless --source says otherwise.");
+  console.error("Pi, Claude Code, Codex, and Antigravity captures are read. latest, --last, and --since select Pi sessions unless --source says otherwise.");
   console.error("");
   console.error("An extractor is a file in .dvdst/extractors/ that default-exports { derive(session) }.");
   console.error("`dvdst <name>` runs it. See docs/extractors.md.");
@@ -153,7 +154,9 @@ async function main(): Promise<void> {
   }
   let emitted = 0;
 
+  const discoveryIssues: AntigravityNativeIssue[] = [];
   const paths = await resolveSessions({
+    nativeAntigravity: true, onDiscoveryIssue: issue => discoveryIssues.push(issue),
     specs,
     ...(values.root === undefined ? {} : { root: values.root }),
     ...(values.project === undefined ? {} : { project: values.project }),
@@ -165,7 +168,7 @@ async function main(): Promise<void> {
   // Built-in rows stream out per session. Extractor rows are held to the end,
   // because a summarize step and undeclared TSV columns need all of them.
   const streaming = extractor === undefined && format !== "json";
-  const builtInColumns = fields ?? (builtIn === undefined ? [] : STREAMS[builtIn].fields.map((field) => field.name).filter((name) => !FULL_ONLY.includes(name)));
+  const builtInColumns = fields ?? (builtIn === undefined ? [] : STREAMS[builtIn].fields.filter(field => !field.optional && !FULL_ONLY.includes(field.name)).map(field => field.name));
   const collected: Row[] = [];
   let failed = 0;
   if (streaming && format === "tsv") process.stdout.write(`${builtInColumns.join("\t")}\n`);
@@ -218,6 +221,7 @@ async function main(): Promise<void> {
   }
   // Stdout stays pure data; an exhausted offset is said on stderr.
   if (builtIn !== undefined && offset > 0 && offset >= matched) console.error(offsetNotice(offset, matched));
+  if (discoveryIssues.length > 0) process.exitCode = 1;
   if (failed > 0) {
     console.error(`${failed} of ${paths.length} sessions could not be read`);
     process.exitCode = 1;

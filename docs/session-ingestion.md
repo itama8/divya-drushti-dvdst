@@ -2,7 +2,7 @@
 
 ## Goal
 
-`dvdst ingest` preserves Pi, Claude Code, and Codex session files in the local evidence store before any normalization runs. A snapshot keeps the raw source, a source-state summary, and a manifest. Repeated unchanged ingestion performs no writes.
+`dvdst ingest` preserves Pi, Claude Code, Codex, and imported [Antigravity](antigravity.md) JSONL files in the local evidence store before normalization. A snapshot keeps the raw source, a source-state summary, and a manifest. Repeated unchanged ingestion performs no writes.
 
 This is the file-based counterpart to the live event stream in `docs/live-streams.md`. Live ingestion preserves what a Pi extension observed while the session ran. Session ingestion preserves the supplied JSONL archive. Use the archive to audit the live stream after the session ends.
 
@@ -45,7 +45,7 @@ npm run --silent dvdst -- ingest \
 store/
 ├── store.json
 └── sessions/
-    └── <pi|claude|codex>/<session-id>/
+    └── <pi|claude|codex|antigravity>/<session-id>/
         ├── latest.json
         └── snapshots/<sha256>/
             ├── manifest.json
@@ -63,7 +63,8 @@ npm run --silent dvdst -- normalize \
   --store .dvdst/store --session <session-id>
 ```
 
-Session snapshots share the store layout with live snapshots. The session directory differs by adapter segment: `sessions/<pi|claude|codex>/<session-id>/` for files versus `sessions/live/<source>/<session-id>/` for live streams.
+The session directory is `sessions/<pi|claude|codex|antigravity>/<session-id>/`
+for files and `sessions/live/<source>/<session-id>/` for live streams.
 
 ## Change classes
 
@@ -81,7 +82,10 @@ Detection compares content hashes, not byte offsets. A file is not append-only i
 
 A manifest is `complete` when every line parsed as a JSON object. It is `partial` when malformed lines remain. A partial snapshot still preserves the raw source in full. The manifest records each malformed line and the parse error, up to the first 20 diagnostics. Later failures set a `diagnosticsTruncated` flag.
 
-The header must be a `session` entry with an `id`. A file with no valid header fails with a structured error, exits nonzero, and writes nothing.
+Ingestion requires a recognizable session header with an ID. An Antigravity
+snapshot preserves the imported JSONL bytes, with source locators from the
+original capture where provided. A file with no valid header fails with a
+structured error, exits nonzero, and writes nothing.
 
 Ingestion never changes the source file. It only reads it.
 

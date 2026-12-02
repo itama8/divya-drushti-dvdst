@@ -1,3 +1,4 @@
+import type { AntigravityNativeIssue } from "../sources/antigravity-native.js";
 import { resolveSessions, type SourceSelection } from "../pi/resolve-sessions.js";
 import { readSessionSnapshot } from "../store/read-session.js";
 import { loadSessionFile } from "../analysis/session.js";
@@ -22,6 +23,7 @@ export async function inspection(kind: InspectionKind, specs: string[], values: 
   }
   validateInspectionOptions(kind, { ...filters, offset, limit, textLimit });
   const stored = values.store !== undefined || values.session !== undefined || values.snapshot !== undefined;
+  const discoveryIssues: AntigravityNativeIssue[] = [];
   let paths: string[];
   let snapshot: string | null = null;
   if (stored) {
@@ -30,14 +32,14 @@ export async function inspection(kind: InspectionKind, specs: string[], values: 
     const selected = await readSessionSnapshot({ store: string("store")!, sessionId: string("session")!, ...(string("snapshot") === undefined ? {} : { sourceHash: string("snapshot")! }) });
     paths = [selected.rawPath];
     snapshot = selected.sourceHash;
-  } else paths = await resolveSessions({ specs,
+  } else paths = await resolveSessions({ nativeAntigravity: true, onDiscoveryIssue: issue => discoveryIssues.push(issue), specs,
     ...(string("source") === undefined ? {} : { source: string("source") as SourceSelection }),
     ...(string("root") === undefined ? {} : { root: string("root")! }),
     ...(string("project") === undefined ? {} : { project: string("project")! }),
     ...(string("since") === undefined ? {} : { since: string("since")! }),
     ...(string("last") === undefined ? {} : { last: integerOption(string("last"), "--last", 1)! }),
   });
-  await emitQuery({ paths, fields, format, page: values.page === true, offset, limit, metadata: { selectionMode: stored ? "store" : "transcript", snapshot },
+  await emitQuery({ paths, discoveryIssues, fields, format, page: values.page === true, offset, limit, metadata: { selectionMode: stored ? "store" : "transcript", snapshot },
     read: async (path, offset, limit) => {
       const session = await loadSessionFile(path, { full: true });
       if (snapshot !== null && session.fingerprint !== snapshot) throw new Error("Stored raw snapshot fingerprint does not match selected hash.");

@@ -1,14 +1,14 @@
 ---
 name: dvdst-session-analysis
-description: Use DVDST when looking back at Pi, Claude Code, or Codex sessions, for any purpose.
+description: Use DVDST when looking back at Pi, Claude Code, Codex, or Antigravity sessions, for any purpose.
 metadata:
-  compatibility: Requires Node 22+ and a dvdst checkout with dependencies installed; reads Pi, Claude Code, and Codex files locally.
+  compatibility: Requires Node 22+ and a dvdst checkout with dependencies installed; reads Pi, Claude Code, Codex, and saved or imported Antigravity sessions locally.
 ---
 
 # dvdst session analysis
 
 dvdst turns session files into rows: one JSON object per line, the same shape
-for every session and all three agents. Start with focused rows before reading
+for sessions across supported agents. Start with focused rows before reading
 raw transcripts. Inspect raw source only when a claim needs verification or an
 unsupported format cannot answer the question. `jq` is optional for filtering.
 
@@ -51,13 +51,14 @@ dvdst calls /path/to/session.jsonl             # a file
 dvdst overview --last 50                       # the newest 50
 dvdst overview --project omakase-v2 --since 2026-10-01
 dvdst overview --project omakase-v2 --source claude
+dvdst overview --project omakase-v2 --source antigravity
 dvdst overview --project omakase-v2 --source all
 dvdst calls latest --source codex --errors
 ```
 
 With no session, the commands read `$PI_SESSION_FILE`, which is the current
 session inside Pi. `latest`, `--last`, and `--since` select Pi sessions unless
-you pass `--source claude`, `--source codex`, or `--source all`. `DVDST_SOURCE`
+you pass `--source claude`, `--source codex`, `--source antigravity`, or `--source all`. `DVDST_SOURCE`
 sets that default. Verify `overview.path`, `session`, and `firstPrompt` before
 using a discovered transcript: `latest` can refer to another concurrent agent,
 and discovery falls back to every project when the current cwd has none. It
@@ -67,10 +68,18 @@ Prefer an exact path for a particular session. `--project <name>` constrains
 project discovery; `--root <dir>` selects a flat transcript directory.
 
 `--source` also works for `files`, `commands`, and `skills` with
-`--contract exploration`. Legacy inspection and `handoff` take the exact path
-returned by `overview`. Stored inspection requires `--store`/`--session` (optional
+`--contract exploration`. Legacy inspection and `handoff` take a transcript
+file. Export saved Antigravity history for those commands. Stored inspection requires `--store`/`--session` (optional
 `--snapshot`) and rejects transcript selectors/discovery flags. The
 standalone `sessions` filename discovery command remains Pi-only.
+
+`--source antigravity` discovers saved CLI and local T3 Code ACP histories as
+well as captures under `~/.gemini/antigravity-cli/dvdst/`. Use
+`dvdst overview --source antigravity --project <name>`, then query the ID
+or copy the exact `antigravity-native:…` locator from `overview.path`.
+Prefer the locator if profiles or captures share an ID. Inspect
+`overview.coverage` for evidence limits. Use `antigravity-import` to
+export saved history or to convert a recorded stream.
 
 ## 3. Ask the question
 
@@ -100,6 +109,7 @@ commands, results, or all. Explicit roles filter every target.
 Know the shape you asked for: JSONL rows by default, a bare JSON array with
 `--format json`, and with `--page` one envelope object
 `{schemaVersion, rows, matched, offset, returned, nextOffset, complete, selectedSources, readSources, failedSources}`.
+Native inventory errors appear in `discoveryIssues` when a page is available.
 Partial queries still exit nonzero. Row offsets are not snapshot cursors; an
 `--offset` past the matching rows returns no data and a stderr notice.
 
@@ -111,7 +121,7 @@ including tools), with 2000 characters per message. Continue the anchor with
 `--text-offset`, or use `beforeRef`/`afterRef` for more neighbors. `--limit` on
 this reader bounds characters per message. Tool links lead to `call`;
 `message --ref` also accepts call refs to show requesting context. Message
-refs require unchanged raw file contents. Use `schema messages`, `schema search`,
+refs require unchanged raw file bytes or an unchanged native analysis snapshot. Use `schema messages`, `schema search`,
 and `schema message` for fields.
 
 Start with `overview` to find the sessions that matter, then open `calls` or

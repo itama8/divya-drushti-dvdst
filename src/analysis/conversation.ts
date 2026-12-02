@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { segmentLocation } from "../sources/antigravity-locator.js";
+import type { ResolveSessionsOptions } from "../pi/resolve-sessions.js";
 import { isObject, type SourceReference } from "../pi/read-jsonl.js";
 import { decodeMessageReference, encodeMessageReference } from "./message-reference.js";
 import { decodeCallReference } from "./call-reference.js";
@@ -85,7 +86,7 @@ export function conversationFromSession(session: SessionData): Conversation {
   let userTurn = 0;
   for (const record of session.records) {
     const entry = record.value;
-    if (!isObject(entry) || !isObject(entry.message) || typeof entry.message.role !== "string") continue;
+    if (!isObject(entry) || (session.source === "antigravity" && entry.type !== "message") || !isObject(entry.message) || typeof entry.message.role !== "string") continue;
     const message = entry.message;
     const role = message.role as string;
     if (role === "user") userTurn += 1;
@@ -101,9 +102,9 @@ export function conversationFromSession(session: SessionData): Conversation {
     });
     const resultCallId = typeof message.toolCallId === "string" ? message.toolCallId : null;
     const results = resultCallId === null ? [] : resultsByLocation.get(JSON.stringify([resultCallId, record.source.line])) ?? [];
-    const ref = encodeMessageReference({ v: 1, path: resolve(session.path), fingerprint: session.fingerprint, seq, line: record.source.line, id });
+    const ref = encodeMessageReference({ v: 1, path: segmentLocation(session.path), fingerprint: session.fingerprint, seq, line: record.source.line, id });
     messages.push({ text, parts, calls: callEvidence, metadata: {
-      session: session.session, source: session.source, path: resolve(session.path), seq, id, role,
+      session: session.session, source: session.source, path: segmentLocation(session.path), seq, id, role,
       kind: classifyMessage({ source: session.source, entryType: entry.type, role, origin: message.origin, text }), channel: typeof message.channel === "string" ? message.channel : null,
       line: record.source.line, byteStart: record.source.byteStart, byteEnd: record.source.byteEnd,
       sources: uniqueSources([record.source, ...parts.map(part => part.source), ...callEvidence.map(call => call.source)]),
@@ -206,7 +207,7 @@ export function searchConversation(conversation: Conversation, options: SearchOp
     const chars = Array.from(found?.[0] ?? options.query).length;
     const sources = uniqueSources(parts.filter(part => part.offset < start + chars && part.offset + part.chars > start).map(part => part.source));
     const provenance = sources.length > 0 ? sources : message.metadata.sources;
-    rows.push({ session: conversation.session.session, source: conversation.session.source, path: resolve(conversation.session.path),
+    rows.push({ session: conversation.session.session, source: conversation.session.source, path: segmentLocation(conversation.session.path),
       kind, role: message.metadata.role, messageKind: message.metadata.kind, channel: message.metadata.channel, line: provenance[0]?.line ?? message.metadata.line, sources: provenance,
       messageSeq: message.metadata.seq, messageRef: message.metadata.ref, callId, ref, refKind: ref.startsWith("dvdst-call:") ? "call" : "message",
       match: { offset: start, chars }, excerpt: full ? wholeText(text) : sliceText(text, Math.max(0, start - Math.floor(textLimit / 4)), textLimit),
@@ -233,6 +234,7 @@ export function searchConversation(conversation: Conversation, options: SearchOp
 
 export interface ReadMessageOptions {
   session?: string;
+  selection?: Pick<ResolveSessionsOptions, "source" | "project" | "root">;
   seq?: number;
   ref?: string;
   before?: number;
@@ -245,15 +247,15 @@ export async function readMessage(options: ReadMessageOptions) {
   const callReference = options.ref?.startsWith("dvdst-call:") ? decodeCallReference(options.ref) : undefined;
   const messageReference = options.ref === undefined || callReference !== undefined ? undefined : decodeMessageReference(options.ref);
   const reference = callReference ?? messageReference;
-  if (reference !== undefined && (options.session !== undefined || options.seq !== undefined)) throw new Error("Use --ref alone, or a session with --seq.");
+  if (reference !== undefined && (options.selection !== undefined || options.session !== undefined || options.seq !== undefined)) throw new Error("Use --ref alone, or a session with --seq.");
   if (reference === undefined && (options.session === undefined || options.seq === undefined)) throw new Error("Provide --ref, or a session with --seq.");
   const requestedSeq = integerOption(messageReference?.seq ?? options.seq, "--seq", 1);
   const before = integerOption(options.before ?? 2, "--before", 0, 10)!;
   const after = integerOption(options.after ?? 2, "--after", 0, 10)!;
   const limit = integerOption(options.limit ?? 2000, "--limit", 1, 65536)!;
   const textOffset = integerOption(options.textOffset ?? 0, "--text-offset", 0)!;
-  const session = reference === undefined ? await loadSession(options.session, { full: true }) : await loadSessionFile(reference.path, { full: true });
-  if (reference !== undefined && reference.fingerprint !== session.fingerprint) throw new Error(`Stale ${callReference === undefined ? "message" : "call"} reference: the file changed. Refresh discovery for this exact segment.`);
+  const session = reference === undefined ? await loadSession(options.session, { ...options.selection, full: true }) : await loadSessionFile(reference.path, { full: true });
+  if (reference !== undefined && reference.fingerprint !== session.fingerprint) throw new Error(`Stale ${callReference === undefined ? "message" : "call"} reference: the session snapshot changed. Refresh discovery for this exact segment.`);
   const conversation = conversationFromSession(session);
   let seq = requestedSeq;
   if (callReference !== undefined) {
@@ -267,7 +269,7 @@ export async function readMessage(options: ReadMessageOptions) {
   const start = Math.max(0, seq - 1 - before);
   const end = Math.min(conversation.messages.length, seq + after);
   return {
-    schemaVersion: 1, source: session.source, session: session.session, path: resolve(session.path), fingerprint: session.fingerprint, anchorSeq: seq,
+    schemaVersion: 1, source: session.source, session: session.session, path: segmentLocation(session.path), fingerprint: session.fingerprint, anchorSeq: seq,
     messages: conversation.messages.slice(start, end).map(message => ({ ...message.metadata, text: sliceText(message.text, message === anchor ? textOffset : 0, limit) })),
     beforeRef: conversation.messages[start - 1]?.metadata.ref ?? null,
     afterRef: conversation.messages[end]?.metadata.ref ?? null,

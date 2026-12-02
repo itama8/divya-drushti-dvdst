@@ -44,15 +44,16 @@ returning every call's arguments and results.
 
 ## References and snapshot changes
 
-Each file-loaded call row carries `ref`, an opaque local reference pinning the
-absolute file path, SHA-256 of the exact bytes parsed, call ID, and source
-line. It distinguishes files sharing the same session ID. Keep `session` and
+Each loaded call row carries `ref`, an opaque local reference pinning the
+absolute file path or saved Antigravity locator, SHA-256 of the bytes parsed,
+call ID, and source line. It distinguishes sources sharing the same session
+ID. Keep `session` and
 source `line` for citations; retain `ref` for follow-up retrieval. References
 contain local paths and are not portable identifiers or access credentials.
 
-Any raw byte change, including an append or whitespace change, makes an old
-reference stale. `call --ref` refuses it. Refresh `calls` for the same file
-and use the new reference. This intentionally does not reconstruct ancestry
+A raw file byte change or a change to the reconstructed Antigravity snapshot
+makes a reference stale. Refresh `calls` for the same source and use the new
+reference. This intentionally does not reconstruct ancestry
 or join paginated Codex segments. No snapshots are persisted automatically.
 Library `deriveRows` without a fingerprint emits `ref: null`.
 

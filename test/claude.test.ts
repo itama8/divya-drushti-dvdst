@@ -59,7 +59,7 @@ describe("Claude Code sessions", () => {
     assert.equal(overview.cost, null);
     assert.equal(overview.compactions, 1);
     assert.equal(overview.callsBeforeFirstMutation, 2);
-    assert.deepEqual(Object.keys(overview), STREAMS.overview.fields.map((field) => field.name));
+    assert.deepEqual(Object.keys(overview), STREAMS.overview.fields.filter(field => !field.optional).map(field => field.name));
   });
 
   it("feeds the handoff the same way a Pi session does", () => {
@@ -101,6 +101,6 @@ describe("session resolution across sources", () => {
     const { home, claude } = await homes();
     assert.equal(await resolveSession("1111", { home, cwd: "/work/my.app", env: {} }), join(claude, "11111111-aaaa.jsonl"));
     assert.equal(await resolveSession("2222", { home, cwd: "/elsewhere", env: {} }), join(claude, "22222222-bbbb.jsonl"));
-    await assert.rejects(resolveSessions({ home, env: {}, specs: [], source: "unknown" as never }), /--source must be pi, claude, codex, or all/);
+    await assert.rejects(resolveSessions({ home, env: {}, specs: [], source: "unknown" as never }), /--source must be pi, claude, codex, antigravity, or all/);
   });
 });

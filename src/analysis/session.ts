@@ -2,6 +2,7 @@ import { loadProjectConfig, type ProjectConfig } from "../config/config.js";
 import { isObject, type SourceRecord } from "../pi/read-jsonl.js";
 import { readSessionRecords, type SessionSource } from "../sources/read-session.js";
 import { resolveSession, resolveSessions, type ResolveSessionsOptions } from "../pi/resolve-sessions.js";
+import { parseAntigravityLocator } from "../sources/antigravity-locator.js";
 import { readCachedRows, writeCachedRows } from "./cache.js";
 import { deriveRows, type Row, type SessionRows } from "./rows.js";
 
@@ -64,7 +65,7 @@ export async function loadSessionFile(path: string, options: LoadSessionOptions 
  * corpus does not parse every session again.
  */
 export async function loadSessionRows(path: string, options: { configPath?: string; cache?: boolean } = {}): Promise<SessionRows> {
-  const useCache = options.cache !== false;
+  const useCache = options.cache !== false && parseAntigravityLocator(path) === undefined;
   if (useCache) {
     const cached = await readCachedRows(path, async (cwd) => (await configFor(cwd, options.configPath)).sha256);
     if (cached !== undefined) return cached.rows;
@@ -80,7 +81,7 @@ export async function loadSessionRows(path: string, options: { configPath?: stri
  * timestamp prefix, or `latest`. With no spec it loads `PI_SESSION_FILE`.
  */
 export async function loadSession(spec?: string, options: LoadSessionOptions & Omit<ResolveSessionsOptions, "specs"> = {}): Promise<SessionData> {
-  return loadSessionFile(await resolveSession(spec, options), options);
+  return loadSessionFile(await resolveSession(spec, { ...options, nativeAntigravity: true }), options);
 }
 
 /**
@@ -88,7 +89,7 @@ export async function loadSession(spec?: string, options: LoadSessionOptions & O
  * has to fit in memory at once.
  */
 export async function* loadSessions(selection: Partial<ResolveSessionsOptions> & LoadSessionOptions = {}): AsyncGenerator<SessionData> {
-  for (const path of await resolveSessions({ ...selection, specs: selection.specs ?? [] })) {
+  for (const path of await resolveSessions({ ...selection, nativeAntigravity: true, specs: selection.specs ?? [] })) {
     yield await loadSessionFile(path, selection);
   }
 }

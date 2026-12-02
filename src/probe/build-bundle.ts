@@ -6,7 +6,7 @@ import { loadProjectConfig } from "../config/config.js";
 import { normalizeSessionPath } from "../pi/normalize-paths.js";
 import { parseDevlogFrontmatter } from "../pi/parse-devlog.js";
 import { isObject, type SourceRecord, type SourceReference } from "../pi/read-jsonl.js";
-import { readSessionRecords } from "../sources/read-session.js";
+import { antigravityCaptureMetadata, readSessionRecords, toolResultError } from "../sources/read-session.js";
 import { parseSkillBlock, skillNameFromContent } from "../pi/skill-block.js";
 import { deriveRows } from "../analysis/rows.js";
 import { summarizeValidation } from "../handoff/validation.js";
@@ -33,7 +33,7 @@ interface MessageRecord {
 interface ToolResultRecord {
   toolCallId: string;
   toolName: string;
-  isError: boolean;
+  isError: boolean | null;
   text: string;
   message: MessageRecord;
 }
@@ -103,7 +103,7 @@ function intersection<T>(left: T[], right: T[]): T[] {
 }
 
 export async function buildProbeBundle(options: BuildBundleOptions): Promise<ProbeBundle> {
-  const [{ records, fingerprint }, sessionStat] = await Promise.all([readSessionRecords(options.sessionPath), stat(options.sessionPath)]);
+  const [{ records, fingerprint, source }, sessionStat] = await Promise.all([readSessionRecords(options.sessionPath), stat(options.sessionPath)]);
   const headerRecord = records.find((record) => isObject(record.value) && record.value.type === "session");
   if (!headerRecord || !isObject(headerRecord.value) || typeof headerRecord.value.id !== "string") {
     throw new Error("The session has no valid supported session header");
@@ -148,7 +148,7 @@ export async function buildProbeBundle(options: BuildBundleOptions): Promise<Pro
       results.set(entry.message.toolCallId, {
         toolCallId: entry.message.toolCallId,
         toolName: typeof entry.message.toolName === "string" ? entry.message.toolName : "unknown",
-        isError: entry.message.isError === true,
+        isError: toolResultError(entry.message, source),
         text: textContent(entry.message.content),
         message,
       });
@@ -191,7 +191,7 @@ export async function buildProbeBundle(options: BuildBundleOptions): Promise<Pro
     const path = typeof call.arguments.path === "string" ? call.arguments.path : undefined;
     if (call.name !== "read" || !path?.endsWith("/SKILL.md")) continue;
     const result = results.get(call.id);
-    if (!result || result.isError) continue;
+    if (result?.isError !== false) continue;
     const nextAssistant = messages.find((item) => item.turn === call.turn && item.role === "assistant" && item.source.line > result.message.source.line);
     skillSeeds.push({
       id: `skill:${sessionHeader.id}:${sha256(call.id).slice(0, 16)}`,
@@ -333,6 +333,7 @@ export async function buildProbeBundle(options: BuildBundleOptions): Promise<Pro
       sourcePath: options.sessionPath,
       sourceBytes: sessionStat.size,
       sourceLines: records.at(-1)?.source.line ?? 0,
+      ...(source === "antigravity" ? { source, ...antigravityCaptureMetadata(sessionHeader) } : {}),
     },
     counts: {
       messages: messages.length,

@@ -1,3 +1,4 @@
+import type { SourceSelection } from "../pi/resolve-sessions.js";
 import { CLI_OPTIONS, parserOptions } from "./command-options.js";
 import { parseArgs } from "node:util";
 import { integerOption, readCall } from "../analysis/read-call.js";
@@ -7,10 +8,15 @@ guardStdout();
 try {
   const { values, positionals } = parseArgs({ args: process.argv.slice(3), allowPositionals: true, options: parserOptions(CLI_OPTIONS.call) });
   if (values.help) {
-    process.stderr.write("Usage: dvdst call <session> <--id ID | --seq N> [--limit chars]\n       dvdst call --ref <ref> [--limit chars] [--args-offset N] [--result-offset N] [--command-offset N]\nJSON output; default 4096 Unicode characters per text field; maximum 65536. Run dvdst schema call for output fields.\n");
+    process.stderr.write("Usage: dvdst call <session> <--id ID | --seq N> [--source <agent>] [--project <name>] [--limit chars]\n       dvdst call --ref <ref> [--limit chars] [--args-offset N] [--result-offset N] [--command-offset N]\nJSON output; default 4096 Unicode characters per text field; maximum 65536. Run dvdst schema call for output fields.\n");
   } else {
     if (positionals.length > 1) throw new Error("Expected at most one session. Run dvdst call --help.");
     const result = await readCall({
+      ...(values.source !== undefined || values.project !== undefined || values.root !== undefined ? { selection: {
+        ...(values.source === undefined ? {} : { source: values.source as SourceSelection }),
+        ...(values.project === undefined ? {} : { project: values.project }),
+        ...(values.root === undefined ? {} : { root: values.root }),
+      } } : {}),
       ...(positionals[0] === undefined ? {} : { session: positionals[0] }),
       ...(values.id === undefined ? {} : { id: values.id }),
       ...(values.ref === undefined ? {} : { ref: values.ref }),

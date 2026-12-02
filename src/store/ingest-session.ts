@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { isObject } from "../pi/read-jsonl.js";
 import { isClaudeEntry } from "../sources/claude.js";
-import type { SessionSource } from "../sources/read-session.js";
+import { antigravityCaptureMetadata, isAntigravityHeader, validateAntigravityHeader, type SessionSource } from "../sources/read-session.js";
 import { exists, sourceSegment, writeAtomic } from "./fs-util.js";
 
 export type SessionManifestStatus = "complete" | "partial";
@@ -43,6 +44,7 @@ interface HeaderInfo {
   version?: number;
   cwd?: string;
   timestamp?: string;
+  captureMetadata?: Record<string, unknown>;
 }
 
 interface ScanResult {
@@ -106,6 +108,20 @@ function scanSource(source: string): Promise<ScanResult> {
           if (header.cwd === undefined && typeof value.cwd === "string") header.cwd = value.cwd;
           if (header.timestamp === undefined && typeof value.timestamp === "string") header.timestamp = value.timestamp;
         }
+        if (header.agent === "antigravity" && type !== "message" && type !== "antigravity_event") {
+          addDiagnostic(line, "expected an Antigravity message or event");
+        }
+        return;
+      }
+      if (isAntigravityHeader(value)) {
+        if (entries !== 1) throw new SessionIngestError("Antigravity capture must begin with an antigravity_session header", source);
+        const { id, version, cwd, timestamp } = validateAntigravityHeader(value, line);
+        header = {
+          agent: "antigravity", line, id, version,
+          ...(cwd === undefined ? {} : { cwd }),
+          ...(timestamp === undefined ? {} : { timestamp }),
+          captureMetadata: antigravityCaptureMetadata(value),
+        };
         return;
       }
       const agent: SessionSource | undefined = type === "session" ? "pi" : type === "session_meta" ? "codex" : isClaudeEntry(value) && value.isSidechain !== true ? "claude" : undefined;
@@ -150,7 +166,7 @@ function scanSource(source: string): Promise<ScanResult> {
           if (text.trim().length > 0) examine(text, lines);
         }
       } catch (error) {
-        reject(new SessionIngestError(`cannot read session file: ${error instanceof Error ? error.message : String(error)}`, source));
+        reject(error instanceof SessionIngestError ? error : new SessionIngestError(`cannot read session file: ${error instanceof Error ? error.message : String(error)}`, source));
         return;
       }
       if (header === undefined) {
@@ -175,16 +191,16 @@ function scanSource(source: string): Promise<ScanResult> {
   });
 }
 
-/** Copies a file verbatim to a private target file. */
-function copyStream(source: string, target: string): Promise<void> {
-  return new Promise((resolvePromise, reject) => {
-    const input = createReadStream(source);
-    const output = createWriteStream(target, { mode: 0o600 });
-    input.on("error", reject);
-    output.on("error", reject);
-    output.on("finish", resolvePromise);
-    input.pipe(output);
-  });
+/** Copies exact bytes and checks that they still match the scanned source. */
+async function copyStream(source: string, target: string, expected: string): Promise<void> {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(source), async function* (chunks) {
+    for await (const chunk of chunks) {
+      hash.update(chunk);
+      yield chunk;
+    }
+  }, createWriteStream(target, { mode: 0o600 }));
+  if (hash.digest("hex") !== expected) throw new SessionIngestError("session changed while copying its snapshot; retry ingestion", source);
 }
 
 /** Hashes the first `bytes` bytes of a file and compares against an expected digest. */
@@ -296,7 +312,7 @@ export async function ingestSessionFile(source: string, store: string): Promise<
   const temporary = join(snapshotsDirectory, `.${summary.hash}.${process.pid}.${Date.now()}.tmp`);
   try {
     await mkdir(join(temporary, "source"), { recursive: true, mode: 0o700 });
-    await copyStream(resolvedSource, join(temporary, "source", "raw.jsonl"));
+    await copyStream(resolvedSource, join(temporary, "source", "raw.jsonl"), summary.hash);
     const manifest = {
       schemaVersion: 1,
       adapter: { name: summary.header.agent, version: 1 },
@@ -312,6 +328,7 @@ export async function ingestSessionFile(source: string, store: string): Promise<
         ...(summary.header.version === undefined ? {} : { version: summary.header.version }),
         ...(summary.header.cwd === undefined ? {} : { cwd: summary.header.cwd }),
         ...(summary.header.timestamp === undefined ? {} : { timestamp: summary.header.timestamp }),
+        ...summary.header.captureMetadata,
       },
       change: changeField(changeClass, previous),
       counts: {

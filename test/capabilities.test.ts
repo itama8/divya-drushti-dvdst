@@ -40,12 +40,14 @@ describe("capability catalog", () => {
     assert.equal(options.properties["text-limit"].maximum, 4096);
     assert.equal(options.additionalProperties, false);
     assert.equal(input.additionalProperties, false);
-    assert.deepEqual(search.sessionSources, ["pi", "claude", "codex"]);
+    assert.deepEqual(search.sessionSources, ["pi", "claude", "codex", "antigravity"]);
     assert.equal(detail("message").options.limit!.effectiveDefault, 2000);
     assert.equal(detail("call").options.limit!.effectiveDefault, 4096);
-    assert.ok(!Object.hasOwn(detail("message").options, "source"));
+    assert.ok(detail("message").options.source?.choices?.includes("antigravity"));
+    assert.ok(detail("call").options.source?.choices?.includes("antigravity"));
     assert.equal(detail("message").options.format!.effectiveDefault, "json");
     assert.deepEqual(detail("sessions").sessionSources, ["pi"]);
+    assert.deepEqual(detail("stage").sessionSources, ["pi", "claude", "codex"]);
     assert.deepEqual(detail("session-stage").sessionSources, ["pi", "claude", "codex"]);
     assert.ok(detail("session-stage").limitations.some(limit => /bash edits are never attributed/i.test(limit)));
     assert.deepEqual(detail("review").sessionSources, []);

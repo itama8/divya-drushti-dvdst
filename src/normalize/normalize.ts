@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { isObject, type SourceReference } from "../pi/read-jsonl.js";
-import { readSessionRecords } from "../sources/read-session.js";
+import { readSessionRecords, toolResultError } from "../sources/read-session.js";
 import { exists, writeAtomic } from "../store/fs-util.js";
 import { readSessionSnapshot } from "../store/read-session.js";
 
@@ -168,7 +168,7 @@ export async function normalizeSnapshot(options: {
 }): Promise<NormalizeResult> {
   const store = resolve(options.store);
   const snapshotInfo = await readSessionSnapshot(options);
-  const { records: sourceRecords } = await readSessionRecords(snapshotInfo.rawPath);
+  const { source, records: sourceRecords } = await readSessionRecords(snapshotInfo.rawPath);
   const writer = makeBlobWriter(join(store, "blobs", "sha256"));
 
   const entries: unknown[] = [];
@@ -197,7 +197,7 @@ export async function normalizeSnapshot(options: {
     const timestamp = typeof value.timestamp === "string" ? value.timestamp : undefined;
     const normalizedValue: Record<string, unknown> = { ...value };
 
-    if (isObject(normalizedValue.message)) {
+    if ((source !== "antigravity" || type === "message") && isObject(normalizedValue.message)) {
       const message = normalizedValue.message;
       const role = typeof message.role === "string" ? message.role : "unknown";
       const deblobbed = await deblobContent(message.content, writer);
@@ -234,12 +234,12 @@ export async function normalizeSnapshot(options: {
         }
       }
 
-      if (typeof message.toolCallId === "string") {
+      if (typeof message.toolCallId === "string" && (source !== "antigravity" || role === "toolResult")) {
         results.push({
           schemaVersion: 1,
           toolCallId: message.toolCallId,
           toolName: typeof message.toolName === "string" ? message.toolName : "unknown",
-          isError: message.isError === true,
+          isError: toolResultError(message, source),
           text: textFromContent(content),
           blobBlocks: deblobbed.refs.map((ref) => ({ ...ref })),
           entryId: id,

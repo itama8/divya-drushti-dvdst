@@ -1,3 +1,4 @@
+import type { AntigravityNativeIssue } from "../sources/antigravity-native.js";
 import type { StreamSpec } from "../analysis/rows.js";
 import type { EvidencePage } from "../analysis/conversation.js";
 
@@ -22,10 +23,11 @@ const cell = (value: unknown) => (value == null ? "" : typeof value === "object"
 /** Shared global pagination/projection and partial-source contract for evidence queries. */
 export async function emitQuery(options: {
   paths: string[]; fields: string[]; format: string; page: boolean; offset: number; limit: number;
+  discoveryIssues?: AntigravityNativeIssue[];
   metadata?: Record<string, unknown>;
   read: (path: string, offset: number, limit: number) => Promise<EvidencePage<unknown>>;
 }) {
-  const { paths, fields, format, offset, limit } = options;
+  const { paths, fields, format, offset, limit, discoveryIssues = [] } = options;
   const rows: Array<Record<string, unknown>> = [];
   const failures: Array<{ path: string; error: string }> = [];
   let skip = offset;
@@ -53,10 +55,12 @@ export async function emitQuery(options: {
   }
   if (format === "json") process.stdout.write(`${JSON.stringify(options.page ? {
     schemaVersion: 1, ...options.metadata, rows, matched, offset, returned, nextOffset: offset + returned < matched ? offset + returned : null,
-    complete: failures.length === 0, selectedSources: paths.length, readSources: paths.length - failures.length, failedSources: failures,
+    ...(discoveryIssues.length === 0 ? {} : { discoveryIssues }),
+    complete: failures.length === 0 && discoveryIssues.length === 0, selectedSources: paths.length, readSources: paths.length - failures.length, failedSources: failures,
   } : rows)}\n`);
   // The --page envelope already carries matched, offset, and returned.
   if (!options.page && offset > 0 && offset >= matched) console.error(offsetNotice(offset, matched));
+  if (discoveryIssues.length > 0) process.exitCode = 1;
   if (failures.length > 0) {
     console.error(`${failures.length} of ${paths.length} sessions could not be read`);
     process.exitCode = 1;

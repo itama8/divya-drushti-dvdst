@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isSegmentLocation } from "../sources/antigravity-locator.js";
 import { isObject } from "../pi/read-jsonl.js";
 
 export interface MessageReference {
@@ -19,7 +19,7 @@ export function decodeMessageReference(value: string): MessageReference {
     const prefix = "dvdst-message:";
     if (!value.startsWith(prefix)) throw new Error();
     const ref: unknown = JSON.parse(Buffer.from(value.slice(prefix.length), "base64url").toString("utf8"));
-    if (!isObject(ref) || ref.v !== 1 || typeof ref.path !== "string" || !isAbsolute(ref.path)
+    if (!isObject(ref) || ref.v !== 1 || typeof ref.path !== "string" || !isSegmentLocation(ref.path)
       || typeof ref.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(ref.fingerprint)
       || !Number.isSafeInteger(ref.seq) || (ref.seq as number) < 1
       || !Number.isSafeInteger(ref.line) || (ref.line as number) < 1

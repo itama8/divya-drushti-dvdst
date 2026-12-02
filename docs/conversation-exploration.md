@@ -186,9 +186,10 @@ bytes or JavaScript indices. Text limits are not total JSON byte budgets and
 do not bound metadata arrays. Tool-result text can include recorded envelopes
 or source-side truncation; absent content is not reconstructed.
 
-Refs pin exact raw segment bytes and distinguish files sharing a session ID.
-Any append/change invalidates them; refresh `messages`/`search` for that file.
-They do not join forks or missing history.
+Refs pin the exact segment and its bytes. For saved Antigravity the segment is
+a profile-qualified locator and the bytes are the reconstructed analysis
+snapshot. A changed snapshot invalidates refs. Refresh `messages` or
+`search` for the same source.
 
 ## Formats, pagination, and completeness
 
@@ -217,9 +218,11 @@ bound, or use of the payload-free row cache is implied.
 `dvdst: --offset N is at or past the M matching row(s); no rows returned`. The
 analysis streams (`overview`, `turns`, `calls`, `context`) print the same
 notice. It implies
-JSON and rejects other formats. `complete` means every selected source was
-read, not every hit was returned. Counts/continuation cover successfully read
-files only. Unreadable sources cause nonzero exit even after the page fills.
+JSON and rejects other formats. `complete` means discovery had no reported
+errors and every selected source was read. Counts and continuation cover
+successfully read sources. Unreadable sources and native inventory errors
+cause nonzero exit even after the page fills. Inventory errors are listed in
+`discoveryIssues` when present.
 Inspect failures before advancing through partial results. Offsets are ordinary
 pagination, not snapshot cursors; refresh discovery if selected files change.
 
