@@ -235,6 +235,33 @@ ln -s "$PWD/skills/dvdst-session-analysis" ~/.claude/skills/
 ln -s "$PWD/skills/dvdst-session-analysis" ~/.agents/skills/
 ```
 
+### Turn sessions into reviewed memory
+
+Three more skills close a loop over the same sessions: corrections an agent
+received in one harness become lessons every harness reads.
+
+- `dvdst-memory-distill` finds user corrections, standing preferences, and
+  failure runs a session got past (`dvdst memory candidates`), reads the
+  evidence, drafts lessons, and saves only the ones the user approves.
+- `dvdst-memory-recall` reads approved lessons before a task.
+- `dvdst-memory-promote` moves a lesson into `.agents/skills` or AGENTS.md.
+
+Lessons are Markdown files in `<repo>/.agents/memory/` and `~/.agents/memory/`.
+`dvdst memory hooks install --host claude|codex` adds a session-start hook that
+loads them and a stop hook that queues new candidates for review.
+Nothing leaves the machine and no model call is made outside the agent you
+already run. Link the skills like the analysis skill:
+
+```bash
+for skill in dvdst-memory-distill dvdst-memory-recall dvdst-memory-promote; do
+  ln -s "$PWD/skills/$skill" ~/.pi/agent/skills/
+  ln -s "$PWD/skills/$skill" ~/.claude/skills/
+  ln -s "$PWD/skills/$skill" ~/.agents/skills/
+done
+```
+
+See [docs/memory.md](docs/memory.md).
+
 ### Read canonical files directly
 
 The store is plain JSONL on disk. You do not need the CLI to read it. This is
@@ -300,6 +327,7 @@ evidence limits and watcher behavior.
 
 ## Documentation
 
+- [Architecture](docs/architecture.md) and [conventions](CONVENTIONS.md) - layers, modules, and the migration plan.
 - [Agent guide](docs/agents.md) - setup, session selection, machine-readable workflows, and limits.
 - [Capabilities and interfaces](docs/interfaces.md) - source support, commands, library, and Omakase integrations.
 - [Conversation exploration](docs/conversation-exploration.md) - message search, surrounding conversation, and call links.
@@ -308,6 +336,7 @@ evidence limits and watcher behavior.
 - `docs/extractors.md` - project extractors and the script library.
 - `docs/events.md` - event and finding schema, and per-finding jq recipes.
 - `docs/skills.md` - skill detection, attribution windows, and queries.
+- [Memory](docs/memory.md) - reviewed lessons from past sessions: distill, recall, promote.
 - `docs/cookbook.md` - tested jq recipes for evidence joins.
 - `docs/session-ingestion.md` - the store, change detection, and failure safety.
 - `docs/evidence-model.md` - the storage and provenance model.
