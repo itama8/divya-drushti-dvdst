@@ -149,6 +149,7 @@ describe("memory adapters", () => {
     assert.deepEqual((await readInbox(path)).map((entry) => entry.line), [1, 2, 3]);
     assert.equal(await removeFromInbox(path, new Set([candidateKey(candidate(2))])), 1);
     assert.deepEqual((await readInbox(path)).map((entry) => entry.line), [1, 3]);
+    assert.equal(await appendToInbox(path, [candidate(1), candidate(2), candidate(3)]), 0, "a cleared candidate is not queued again");
   });
 });
 

@@ -77,7 +77,7 @@ result instead.
 | hook | runs | does |
 | --- | --- | --- |
 | `SessionStart` | `dvdst memory hook session-start` | prints the lesson list as `additionalContext`, so the session starts knowing it |
-| `Stop` | `dvdst memory hook stop` | scans the session's transcript and queues new candidates in `~/.agents/memory/inbox.jsonl` |
+| `Stop` | `dvdst memory hook stop` | scans the session's transcript and queues new candidates in `~/.agents/memory/inbox.jsonl`; candidates removed with `inbox --clear` are recorded in `inbox.jsonl.cleared` and not queued again |
 
 A hook never fails a session: errors go to stderr and it exits 0. The stop
 hook rescans the transcript each turn; candidates are keyed by session, line,
