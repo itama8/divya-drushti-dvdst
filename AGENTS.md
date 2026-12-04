@@ -43,6 +43,14 @@ while retaining the caller's working directory for project selection.
 
 ## Work on this repository
 
+- Architecture: core / adapters / modules / app, one direction of dependency.
+  Read [docs/architecture.md](docs/architecture.md) and [CONVENTIONS.md](CONVENTIONS.md)
+  before adding code. New code goes into that shape; `src/memory/` is the
+  reference module. A module registers its commands with `defineCommand` in
+  `register-commands.ts` and is listed in `src/modules.ts`.
+- `test/architecture.test.ts` enforces the layer rules. When moving a legacy
+  folder, follow the migration order in docs/architecture.md and remove it from
+  that test's legacy list.
 - Source detection/conversion: `src/sources/`; rows and schemas: `src/analysis/`.
 - Discovery: `src/pi/resolve-sessions.ts`; CLI dispatch: `src/cli/dvdst.ts`.
 - Stored evidence: `src/store/`, `src/normalize/`, `src/artifacts/`, `src/events/`.

@@ -1,22 +1,8 @@
 import { BUILTIN_SCHEMAS } from "../analysis/schemas.js";
 import { CLI_OPTIONS, CONVERSATION_ALLOWED, pickOptions, type CatalogOption } from "./command-options.js";
+import { COMMANDS, defineCommand, type CommandDefinition, type CommandEffect, type CommandGroup } from "../app/commands.js";
 
-export type CommandGroup = "exploration" | "inspection" | "storage" | "live" | "staging" | "utility";
-export interface CommandEffect { kind: "cache-write" | "store-write" | "file-write" | "git-index-write" | "delete-store" | "execute-code"; when: string }
-export interface CommandDefinition {
-  script: string;
-  summary: string;
-  group: CommandGroup;
-  sessionSources: readonly string[];
-  effects: readonly CommandEffect[];
-  options: Record<string, CatalogOption>;
-  positionals: { name: string; min: number; max?: number; description: string };
-  constraints: readonly string[];
-  limitations: readonly string[];
-  examples: readonly string[][];
-  output: { formats: readonly string[]; defaultFormat: string; shape: string; schema: typeof BUILTIN_SCHEMAS[string] | null };
-  requiredOptions: readonly string[];
-}
+export { COMMANDS, type CommandDefinition, type CommandEffect, type CommandGroup };
 
 const stagingSources = ["pi", "claude", "codex"];
 const allSources = [...stagingSources, "antigravity"];
@@ -46,8 +32,8 @@ const storeOptions = CLI_OPTIONS.artifacts;
 const storeConstraints = ["Use one transcript selector OR --store/--session with optional --snapshot, not both. --snapshot applies to stored selection."];
 const storeEffects: CommandEffect[] = [{ kind: "store-write", when: "Creates/updates local raw snapshots and derived evidence under the selected store; default .dvdst/store." }];
 
-/** The dispatcher and capability catalog consume this same registry. */
-export const COMMANDS: Record<string, CommandDefinition> = {
+/* Commands not yet moved into a module. Modules define their own in register-commands.ts. */
+const LEGACY_COMMANDS: Record<string, CommandDefinition> = {
   overview: command("overview", "analysis.ts", "one row per session: time, tokens, cost, tool totals", "exploration", pickOptions(CLI_OPTIONS.analysis, analysis), { positionals: analysisSessions, effects: [cacheWrite], output: rowOutput("overview"), examples: [["overview", "--project", "my-project", "--source", "all", "--last", "10"]] }),
   turns: command("turns", "analysis.ts", "one row per canonical assistant message: model, tokens, cost, timing", "exploration", pickOptions(CLI_OPTIONS.analysis, analysis), { positionals: analysisSessions, effects: [cacheWrite], output: rowOutput("turns") }),
   calls: command("calls", "analysis.ts", "one row per tool call joined to its result", "exploration", pickOptions(CLI_OPTIONS.analysis, [...analysis, "id", "seq", "class", "tool", "family", "errors"]), { positionals: analysisSessions, effects: [cacheWrite], output: rowOutput("calls"), constraints: ["--fields payload names require --full. --limit/--offset apply after filters across files; seq/id are segment-local."], examples: [["calls", "test/fixtures/claude-session.jsonl", "--errors", "--limit", "5", "--fields", "session,seq,line,isError,ref"]] }),
@@ -94,3 +80,6 @@ export const COMMANDS: Record<string, CommandDefinition> = {
   export: command("export", "export.ts", "render observed/live evidence as Markdown or CSV", "live", CLI_OPTIONS.export, { sessionSources: [], positionals: noPositionals, requiredOptions: ["format"], output: { formats: ["markdown", "csv"], defaultFormat: "required", shape: "Rendered evidence to stdout", schema: null }, constraints: ["Use --input/stdin OR stored --store/--source/--session selection; --snapshot optionally pins stored selection."], limitations: ["Stored form reads live snapshots, not ordinary transcript snapshots."] }),
   cleanup: command("cleanup", "cleanup.ts", "remove a marked local evidence store", "storage", CLI_OPTIONS.cleanup, { sessionSources: [], positionals: noPositionals, requiredOptions: ["yes"], effects: [{ kind: "delete-store", when: "With --yes and a store.json marker, recursively deletes the selected store (default .dvdst/store)." }], limitations: ["Requires a marked store and explicit --yes. Transcript files outside that store are never touched."] }),
 };
+
+for (const [name, definition] of Object.entries(LEGACY_COMMANDS)) defineCommand(name, definition);
+await import("../modules.js");

@@ -1,30 +1,12 @@
 import { INSPECTION_CHOICES } from "../analysis/inspection-schema.js";
-/** Executable parseArgs options and catalog metadata live together. */
-interface Metadata {
-  description: string;
-  choices?: readonly string[];
-  valueType?: "integer";
-  minimum?: number;
-  maximum?: number;
-  effectiveDefault?: string | number | boolean;
-  defaultDescription?: string;
-  minLength?: number;
-  const?: string | number | boolean;
-}
+import { parserOptions, type CatalogOption } from "../app/commands.js";
+export { parserOptions, type CatalogOption };
+
 function s<const T extends Record<string, unknown> = {}>(description: string, extra = {} as T) {
   return { type: "string" as const, description, ...extra };
 }
 function b<const T extends Record<string, unknown> = {}>(description: string, extra = {} as T) {
   return { type: "boolean" as const, description, ...extra };
-}
-export type CatalogOption = Metadata & { type: "string" | "boolean"; short?: string; default?: string | boolean };
-
-/** Keep metadata out of Node's parseArgs implementation while preserving its types. */
-export function parserOptions<const T extends Record<string, CatalogOption>>(options: T): { [K in keyof T]: Pick<T[K], Extract<keyof T[K], "type" | "short" | "default">> } {
-  return Object.fromEntries(Object.entries(options).map(([name, option]) => [name, {
-    type: option.type, ...(option.short === undefined ? {} : { short: option.short }),
-    ...(option.default === undefined ? {} : { default: option.default }),
-  }])) as { [K in keyof T]: Pick<T[K], Extract<keyof T[K], "type" | "short" | "default">> };
 }
 
 const help = b("Print command usage.", { short: "h" });

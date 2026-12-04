@@ -200,6 +200,18 @@ settles after successful edit/write operations. It records mutation IDs and
 validation observations. It does not start a reviewer or review repository
 changes. See [live streams](live-streams.md).
 
+## Memory
+
+`dvdst memory` keeps reviewed lessons from past sessions. `candidates` scans
+selected sessions (every source) for user corrections, standing preferences,
+and recovered failure runs; `inbox` lists the candidates the stop hook queued
+in `~/.agents/memory/inbox.jsonl`; `recall` prints the approved lessons in
+`<repo>/.agents/memory` and `~/.agents/memory`. `hooks install|uninstall|status
+--host claude|codex` manages a SessionStart hook that adds the lesson list to
+the session and a Stop hook that queues candidates. Hooks always exit 0.
+Candidates are literal English matches: leads, not lessons. See
+[memory](memory.md).
+
 ## Programmatic and agent interfaces
 
 `capabilities [command] [--group ...]` defaults to machine-readable JSON.

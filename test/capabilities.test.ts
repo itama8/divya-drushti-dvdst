@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it } from "node:test";
 import { getCapabilities } from "../src/capabilities.js";
 import { COMMANDS } from "../src/cli/commands.js";
-import { CLI_OPTIONS, parserOptions } from "../src/cli/command-options.js";
+import { CLI_OPTIONS, parserOptions, type CatalogOption } from "../src/cli/command-options.js";
 
 const bin = resolve("bin/dvdst.mjs");
 const cli = (...args: string[]) => spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", env: { ...process.env, DVDST_CACHE: "off" } });
@@ -77,10 +77,13 @@ describe("capability catalog", () => {
 
   it("uses live parser definitions for every advertised option", async () => {
     for (const [name, command] of Object.entries(COMMANDS)) {
-      const source = await readFile(join("src/cli", command.script), "utf8");
-      const parserKey = /options: parserOptions\(CLI_OPTIONS\.(\w+)\)/.exec(source)?.[1];
+      const script = join("src/cli", command.script);
+      const source = await readFile(script, "utf8");
+      const parserKey = /options: parserOptions\((?:CLI_OPTIONS\.(\w+)|([A-Z_]+_OPTIONS))\)/.exec(source);
       assert.ok(parserKey, `${name} must use shared executable options`);
-      const executable = CLI_OPTIONS[parserKey as keyof typeof CLI_OPTIONS];
+      /* A module keeps its option table in options.ts beside its entry script. */
+      const executable = parserKey[1] !== undefined ? CLI_OPTIONS[parserKey[1] as keyof typeof CLI_OPTIONS]
+        : (await import(`../${join(dirname(script), "options.ts")}`) as Record<string, Record<string, CatalogOption>>)[parserKey[2]!]!;
       const parsed = parserOptions(executable);
       for (const [key, option] of Object.entries(command.options)) {
         assert.ok(Object.hasOwn(parsed, key), `${name} advertises unsupported --${key}`);
